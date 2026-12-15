@@ -58,11 +58,20 @@ export function NotesWorkspace({
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [visibleLimit, setVisibleLimit] = useState(60);
 
   const noteFolders = useMemo(
     () => folders.filter((f) => f.section === 'notes'),
     [folders]
   );
+
+  const folderPathMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const f of noteFolders) {
+      map.set(f.id, buildFolderPath(noteFolders, f.id));
+    }
+    return map;
+  }, [noteFolders]);
 
   const visibleNotes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -141,6 +150,7 @@ export function NotesWorkspace({
           onSelectFolder={(sel) => {
             setSelectedFolder(sel);
             setSelectedNoteId(null);
+            setVisibleLimit(60);
           }}
           onCreateFolder={onCreateFolder}
           onRenameFolder={onRenameFolder}
@@ -201,42 +211,54 @@ export function NotesWorkspace({
               </button>
             </div>
           ) : (
-            visibleNotes.map((note) => {
-              const isSelected = activeNote?.id === note.id;
-              return (
-                <button
-                  key={note.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedNoteId(note.id);
-                    setMobileSheetOpen(true);
-                  }}
-                  className={`block w-full px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent-sage)] ${
-                    isSelected
-                      ? 'bg-[var(--bg-surface)] border-l-2 border-l-[var(--accent-sage)]'
-                      : 'hover:bg-[var(--bg-surface)]'
-                  }`}
-                >
-                  <p className="truncate font-serif text-sm font-medium text-[var(--ink-primary)]">
-                    {note.title || 'Untitled note'}
-                  </p>
-                  <p className="mt-0.5 line-clamp-1 font-sans text-xs text-[var(--ink-muted)]">
-                    {note.body || 'Empty note'}
-                  </p>
-                  <div className="mt-1 flex items-center gap-2 font-mono text-[10px] text-[var(--ink-muted)]">
-                    <span>{formatTimestamp(note.updated_at)}</span>
-                    {note.folder_id ? (
-                      <span className="inline-flex items-center gap-1 truncate text-[var(--accent-peach)]">
-                        <FolderIcon className="h-2.5 w-2.5 shrink-0 stroke-[1.5]" />
-                        <span className="truncate">
-                          {buildFolderPath(noteFolders, note.folder_id)}
+            <>
+              {visibleNotes.slice(0, visibleLimit).map((note) => {
+                const isSelected = activeNote?.id === note.id;
+                const folderLabel = note.folder_id
+                  ? folderPathMap.get(note.folder_id) ?? null
+                  : null;
+                return (
+                  <button
+                    key={note.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedNoteId(note.id);
+                      setMobileSheetOpen(true);
+                    }}
+                    className={`block w-full px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent-sage)] ${
+                      isSelected
+                        ? 'bg-[var(--bg-surface)] border-l-2 border-l-[var(--accent-sage)]'
+                        : 'hover:bg-[var(--bg-surface)]'
+                    }`}
+                  >
+                    <p className="truncate font-serif text-sm font-medium text-[var(--ink-primary)]">
+                      {note.title || 'Untitled note'}
+                    </p>
+                    <p className="mt-0.5 line-clamp-1 font-sans text-xs text-[var(--ink-muted)]">
+                      {note.body || 'Empty note'}
+                    </p>
+                    <div className="mt-1 flex items-center gap-2 font-mono text-[10px] text-[var(--ink-muted)]">
+                      <span>{formatTimestamp(note.updated_at)}</span>
+                      {folderLabel ? (
+                        <span className="inline-flex items-center gap-1 truncate text-[var(--accent-peach)]">
+                          <FolderIcon className="h-2.5 w-2.5 shrink-0 stroke-[1.5]" />
+                          <span className="truncate">{folderLabel}</span>
                         </span>
-                      </span>
-                    ) : null}
-                  </div>
+                      ) : null}
+                    </div>
+                  </button>
+                );
+              })}
+              {visibleNotes.length > visibleLimit ? (
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit((prev) => prev + 60)}
+                  className="block w-full py-2.5 text-center font-mono text-[11px] text-[var(--accent-sage)] hover:bg-[var(--bg-surface)]"
+                >
+                  Show 60 more ({visibleNotes.length - visibleLimit} remaining)
                 </button>
-              );
-            })
+              ) : null}
+            </>
           )}
         </div>
       </div>

@@ -462,10 +462,14 @@ export async function mergeRemoteItemsLWW(
   let changed = false;
 
   await db.transaction('rw', db.items, async () => {
-    for (const remote of remoteItems) {
-      const local = await db.items.get(remote.id);
+    const existingList = await db.items.bulkGet(remoteItems.map((r) => r.id));
+    const toWrite: Item[] = [];
+
+    for (let i = 0; i < remoteItems.length; i += 1) {
+      const remote = remoteItems[i];
+      const local = existingList[i];
       if (!local) {
-        await db.items.put({ ...remote, sync_status: 'synced' });
+        toWrite.push({ ...remote, sync_status: 'synced' });
         changed = true;
         continue;
       }
@@ -481,9 +485,13 @@ export async function mergeRemoteItemsLWW(
         remoteMs > localMs ||
         (remoteMs === localMs && local.sync_status !== 'synced')
       ) {
-        await db.items.put({ ...remote, sync_status: 'synced' });
+        toWrite.push({ ...remote, sync_status: 'synced' });
         changed = true;
       }
+    }
+
+    if (toWrite.length > 0) {
+      await db.items.bulkPut(toWrite);
     }
   });
 
@@ -503,10 +511,16 @@ export async function mergeRemoteFoldersLWW(
   let changed = false;
 
   await db.transaction('rw', db.folders, async () => {
-    for (const remote of remoteFolders) {
-      const local = await db.folders.get(remote.id);
+    const existingList = await db.folders.bulkGet(
+      remoteFolders.map((r) => r.id)
+    );
+    const toWrite: Folder[] = [];
+
+    for (let i = 0; i < remoteFolders.length; i += 1) {
+      const remote = remoteFolders[i];
+      const local = existingList[i];
       if (!local) {
-        await db.folders.put({ ...remote, sync_status: 'synced' });
+        toWrite.push({ ...remote, sync_status: 'synced' });
         changed = true;
         continue;
       }
@@ -522,9 +536,13 @@ export async function mergeRemoteFoldersLWW(
         remoteMs > localMs ||
         (remoteMs === localMs && local.sync_status !== 'synced')
       ) {
-        await db.folders.put({ ...remote, sync_status: 'synced' });
+        toWrite.push({ ...remote, sync_status: 'synced' });
         changed = true;
       }
+    }
+
+    if (toWrite.length > 0) {
+      await db.folders.bulkPut(toWrite);
     }
   });
 

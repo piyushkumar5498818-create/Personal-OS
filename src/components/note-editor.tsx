@@ -171,10 +171,10 @@ export function NoteEditor({
             >
               <option value="cpp">C++</option>
               <option value="c">C</option>
-              <option value="python">Py</option>
-              <option value="ts">TS</option>
+              <option value="python">Python</option>
+              <option value="html">HTML</option>
+              <option value="css">CSS</option>
               <option value="js">JS</option>
-              <option value="bash">Sh</option>
             </select>
             <button
               type="button"

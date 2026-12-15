@@ -61,6 +61,7 @@ export interface RemoteFolderRow {
 }
 
 const PUSH_BATCH_SIZE = 40;
+const PULL_PAGE_SIZE = 250;
 
 function getLastSyncKey(userId: string, table: 'items' | 'folders'): string {
   return `personal-os:last-sync:${table}:${userId}`;
@@ -308,38 +309,58 @@ export async function pullRemoteDeltas(userId: string): Promise<SyncOutcome> {
 
   const supabase = getSupabaseBrowserClient();
   const lastSyncedAt = readLastSyncedAt(userId, 'items');
+  const overlapIso = lastSyncedAt
+    ? new Date(Date.parse(lastSyncedAt) - 2000).toISOString()
+    : null;
 
-  let query = supabase
-    .from('items')
-    .select('*')
-    .eq('user_id', userId)
-    .order('updated_at', { ascending: true });
+  let offset = 0;
+  let anyChanged = false;
+  let newestTimestamp: string | null = null;
 
-  if (lastSyncedAt) {
-    const overlapIso = new Date(Date.parse(lastSyncedAt) - 2000).toISOString();
-    query = query.gte('updated_at', overlapIso);
+  while (true) {
+    let query = supabase
+      .from('items')
+      .select('*')
+      .eq('user_id', userId)
+      .order('updated_at', { ascending: true })
+      .range(offset, offset + PULL_PAGE_SIZE - 1);
+
+    if (overlapIso) {
+      query = query.gte('updated_at', overlapIso);
+    } else {
+      // On initial boot on a fresh device, skip soft-deleted rows
+      query = query.is('deleted_at', null);
+    }
+
+    const { data, error } = await query;
+    if (error || !data) {
+      return {
+        ok: false,
+        changed: anyChanged,
+        errorMessage: error?.message ?? 'Failed to fetch items.',
+      };
+    }
+
+    const remoteItems = (data as RemoteItemRow[]).map(fromRemoteRow);
+    if (remoteItems.length > 0) {
+      const merged = await mergeRemoteItemsLWW(remoteItems);
+      if (merged) anyChanged = true;
+      newestTimestamp = remoteItems[remoteItems.length - 1].updated_at;
+    }
+
+    if (remoteItems.length < PULL_PAGE_SIZE) {
+      break;
+    }
+    offset += PULL_PAGE_SIZE;
   }
 
-  const { data, error } = await query;
-  if (error || !data) {
-    return {
-      ok: false,
-      changed: false,
-      errorMessage: error?.message ?? 'Failed to fetch items.',
-    };
-  }
-
-  const remoteItems = (data as RemoteItemRow[]).map(fromRemoteRow);
-  const changed = await mergeRemoteItemsLWW(remoteItems);
-
-  if (remoteItems.length > 0) {
-    const newest = remoteItems[remoteItems.length - 1].updated_at;
-    writeLastSyncedAt(userId, 'items', newest);
+  if (newestTimestamp) {
+    writeLastSyncedAt(userId, 'items', newestTimestamp);
   } else if (!lastSyncedAt) {
     writeLastSyncedAt(userId, 'items', new Date().toISOString());
   }
 
-  return { ok: true, changed, errorMessage: null };
+  return { ok: true, changed: anyChanged, errorMessage: null };
 }
 
 export async function syncWithSupabase(userId: string): Promise<{

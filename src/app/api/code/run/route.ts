@@ -10,9 +10,10 @@ const execFileAsync = promisify(execFile);
 
 const MAX_CODE_BYTES = 64 * 1024;
 const MAX_OUTPUT_BYTES = 32 * 1024;
-const EXECUTION_TIMEOUT_MS = 5000;
+const EXECUTION_TIMEOUT_MS = 6000;
+const WANDBOX_API_URL = 'https://wandbox.org/api/compile.json';
 
-type SupportedLanguage = 'c' | 'cpp' | 'python' | 'javascript' | 'typescript' | 'bash';
+type SupportedLanguage = 'c' | 'cpp' | 'python' | 'javascript';
 
 interface RunRequestBody {
   language?: string;
@@ -27,7 +28,10 @@ interface ExecOutcome {
   timedOut: boolean;
 }
 
-function normalizeLanguage(rawLang: string | undefined, code: string): SupportedLanguage | null {
+function normalizeLanguage(
+  rawLang: string | undefined,
+  code: string
+): SupportedLanguage | null {
   const lang = (rawLang ?? '').trim().toLowerCase();
 
   if (lang === 'c') return 'c';
@@ -37,20 +41,21 @@ function normalizeLanguage(rawLang: string | undefined, code: string): Supported
   if (lang === 'py' || lang === 'python' || lang === 'python3') {
     return 'python';
   }
-  if (lang === 'js' || lang === 'javascript' || lang === 'mjs' || lang === 'cjs') {
+  if (
+    lang === 'js' ||
+    lang === 'javascript' ||
+    lang === 'mjs' ||
+    lang === 'cjs'
+  ) {
     return 'javascript';
-  }
-  if (lang === 'ts' || lang === 'typescript') {
-    return 'typescript';
-  }
-  if (lang === 'sh' || lang === 'bash' || lang === 'zsh' || lang === 'shell') {
-    return 'bash';
   }
 
   // Heuristic detection when a code fence has no language tag
   if (!lang || lang === 'code' || lang === 'text') {
     if (
-      /#include\s*<(iostream|vector|string|algorithm|bits\/stdc\+\+\.h)>/.test(code) ||
+      /#include\s*<(iostream|vector|string|algorithm|bits\/stdc\+\+\.h)>/.test(
+        code
+      ) ||
       /\bstd::/.test(code)
     ) {
       return 'cpp';
@@ -69,11 +74,10 @@ function normalizeLanguage(rawLang: string | undefined, code: string): Supported
   return null;
 }
 
-async function findFirstExecutable(candidates: ReadonlyArray<string>): Promise<string | null> {
+async function findFirstExecutable(
+  candidates: ReadonlyArray<string>
+): Promise<string | null> {
   for (const candidate of candidates) {
-    if (!candidate.startsWith('/')) {
-      return candidate;
-    }
     try {
       await access(candidate, fsConstants.X_OK);
       return candidate;
@@ -141,7 +145,8 @@ function runProcess(
           exitCode,
           stdout: truncateOutput(stdout),
           stderr: truncateOutput(
-            stderr || (timedOut ? 'Execution timed out (5s limit).' : errObj.message)
+            stderr ||
+              (timedOut ? 'Execution timed out (6s limit).' : errObj.message)
           ),
           timedOut,
         });
@@ -157,17 +162,95 @@ function runProcess(
   });
 }
 
+async function runViaWandbox(
+  language: 'c' | 'cpp' | 'python',
+  code: string,
+  stdin: string,
+  startedAt: number
+) {
+  const compiler =
+    language === 'c'
+      ? 'gcc-head-c'
+      : language === 'cpp'
+        ? 'gcc-head'
+        : 'cpython-3.15.2';
+
+  const options =
+    language === 'c'
+      ? 'warning,c17'
+      : language === 'cpp'
+        ? 'warning,c++23'
+        : '';
+
+  const runtimeLabel =
+    language === 'c'
+      ? 'GCC 17 (cloud)'
+      : language === 'cpp'
+        ? 'G++ 17 (cloud)'
+        : 'Python 3.15.2 (cloud)';
+
+  const res = await fetch(WANDBOX_API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      compiler,
+      code,
+      stdin,
+      options,
+    }),
+    signal: AbortSignal.timeout(12_000),
+  });
+
+  if (!res.ok) {
+    return NextResponse.json(
+      { error: `Cloud runner returned HTTP ${res.status}.` },
+      { status: 502 }
+    );
+  }
+
+  const data = (await res.json()) as {
+    status?: string;
+    signal?: string;
+    compiler_error?: string;
+    compiler_message?: string;
+    program_output?: string;
+    program_error?: string;
+  };
+
+  const exitCode = data.status !== undefined ? Number(data.status) : 0;
+  const compileError = data.compiler_error?.trim() || undefined;
+
+  return NextResponse.json({
+    ok: !compileError && exitCode === 0,
+    exitCode: Number.isNaN(exitCode) ? 1 : exitCode,
+    stdout: truncateOutput(data.program_output ?? ''),
+    stderr: truncateOutput(
+      data.program_error || (data.signal ? `Terminated by ${data.signal}` : '')
+    ),
+    compileError: compileError ? truncateOutput(compileError) : undefined,
+    runtime: runtimeLabel,
+    durationMs: Date.now() - startedAt,
+    timedOut: false,
+  });
+}
+
 export async function POST(request: Request) {
   let body: RunRequestBody;
   try {
     body = (await request.json()) as RunRequestBody;
   } catch {
-    return NextResponse.json({ error: 'Invalid JSON payload.' }, { status: 400 });
+    return NextResponse.json(
+      { error: 'Invalid JSON payload.' },
+      { status: 400 }
+    );
   }
 
   const code = body.code ?? '';
   if (!code.trim()) {
-    return NextResponse.json({ error: 'Code snippet is empty.' }, { status: 400 });
+    return NextResponse.json(
+      { error: 'Code snippet is empty.' },
+      { status: 400 }
+    );
   }
   if (Buffer.byteLength(code, 'utf8') > MAX_CODE_BYTES) {
     return NextResponse.json(
@@ -181,14 +264,33 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error:
-          'Unsupported or unspecified language. Tag your code fence with c, cpp, python, js, ts, or bash.',
+          'Unsupported language. Supported: python, cpp, c, html, css, js.',
       },
       { status: 400 }
     );
   }
 
-  const workDir = await mkdtemp(join(tmpdir(), 'personal-os-run-'));
   const startedAt = Date.now();
+  const isVercel = Boolean(process.env.VERCEL);
+
+  // On Vercel serverless Linux, use cloud GCC / Python directly
+  if (isVercel && (language === 'c' || language === 'cpp' || language === 'python')) {
+    try {
+      return await runViaWandbox(language, code, body.stdin ?? '', startedAt);
+    } catch (err) {
+      return NextResponse.json(
+        {
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Cloud execution failed.',
+        },
+        { status: 502 }
+      );
+    }
+  }
+
+  const workDir = await mkdtemp(join(tmpdir(), 'personal-os-run-'));
 
   try {
     if (language === 'c' || language === 'cpp') {
@@ -201,7 +303,6 @@ export async function POST(request: Request) {
               '/usr/local/bin/gcc-15',
               '/usr/local/bin/gcc-14',
               '/usr/bin/gcc',
-              'gcc',
             ]
           : [
               '/opt/homebrew/bin/g++-15',
@@ -210,18 +311,17 @@ export async function POST(request: Request) {
               '/usr/local/bin/g++-15',
               '/usr/local/bin/g++-14',
               '/usr/bin/g++',
-              'g++',
             ];
 
       const compiler = await findFirstExecutable(candidates);
       if (!compiler) {
-        return NextResponse.json(
-          { error: `No ${language.toUpperCase()} compiler found on this system.` },
-          { status: 500 }
-        );
+        return await runViaWandbox(language, code, body.stdin ?? '', startedAt);
       }
 
-      const sourcePath = join(workDir, language === 'c' ? 'main.c' : 'main.cpp');
+      const sourcePath = join(
+        workDir,
+        language === 'c' ? 'main.c' : 'main.cpp'
+      );
       const binaryPath = join(workDir, 'a.out');
       await writeFile(sourcePath, code, 'utf8');
 
@@ -267,13 +367,9 @@ export async function POST(request: Request) {
         '/opt/homebrew/bin/python3',
         '/usr/local/bin/python3',
         '/usr/bin/python3',
-        'python3',
       ]);
       if (!pyBin) {
-        return NextResponse.json(
-          { error: 'No python3 interpreter found on this system.' },
-          { status: 500 }
-        );
+        return await runViaWandbox('python', code, body.stdin ?? '', startedAt);
       }
 
       const scriptPath = join(workDir, 'main.py');
@@ -296,37 +392,13 @@ export async function POST(request: Request) {
       });
     }
 
-    if (language === 'javascript' || language === 'typescript') {
-      const nodeBin = process.execPath;
-      const scriptPath = join(
-        workDir,
-        language === 'typescript' ? 'main.ts' : 'main.mjs'
-      );
-      await writeFile(scriptPath, code, 'utf8');
-      const nodeVersion = await getVersionLine(nodeBin, '-v');
-
-      const run = await runProcess(nodeBin, [scriptPath], {
-        cwd: workDir,
-        stdin: body.stdin,
-      });
-
-      return NextResponse.json({
-        ok: run.exitCode === 0,
-        exitCode: run.exitCode,
-        stdout: run.stdout,
-        stderr: run.stderr,
-        runtime: `Node ${nodeVersion}`,
-        durationMs: Date.now() - startedAt,
-        timedOut: run.timedOut,
-      });
-    }
-
-    // bash
-    const bashBin = (await findFirstExecutable(['/bin/bash', 'bash'])) ?? 'bash';
-    const scriptPath = join(workDir, 'main.sh');
+    // JavaScript fallback on server
+    const nodeBin = process.execPath;
+    const scriptPath = join(workDir, 'main.mjs');
     await writeFile(scriptPath, code, 'utf8');
+    const nodeVersion = await getVersionLine(nodeBin, '-v');
 
-    const run = await runProcess(bashBin, [scriptPath], {
+    const run = await runProcess(nodeBin, [scriptPath], {
       cwd: workDir,
       stdin: body.stdin,
     });
@@ -336,7 +408,7 @@ export async function POST(request: Request) {
       exitCode: run.exitCode,
       stdout: run.stdout,
       stderr: run.stderr,
-      runtime: 'bash',
+      runtime: `Node ${nodeVersion}`,
       durationMs: Date.now() - startedAt,
       timedOut: run.timedOut,
     });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, Copy, Play, RefreshCw, Terminal, X } from 'lucide-react';
 
 type BodySegment =
@@ -17,6 +17,7 @@ interface RunCodeResponse {
   durationMs?: number;
   timedOut?: boolean;
   error?: string;
+  htmlPreview?: string;
 }
 
 /**
@@ -54,6 +55,35 @@ export function parseBodySegments(raw: string): BodySegment[] {
   return segments;
 }
 
+function buildSandboxedWebDoc(
+  kind: 'html' | 'css' | 'js',
+  code: string,
+  runId: string
+): string {
+  const bridgeScript = `<script>
+(function(){
+  const runId = ${JSON.stringify(runId)};
+  const send = (type, text) => parent.postMessage({ source: 'pos-sandbox', runId, type, text }, '*');
+  const fmt = (args) => args.map(a => typeof a === 'object' ? JSON.stringify(a, null, 2) : String(a)).join(' ');
+  const origLog = console.log;
+  const origErr = console.error;
+  console.log = (...a) => { send('log', fmt(a)); origLog.apply(console, a); };
+  console.error = (...a) => { send('err', fmt(a)); origErr.apply(console, a); };
+  window.onerror = (msg, _s, line) => { send('err', msg + (line ? ' (line ' + line + ')' : '')); };
+})();
+</script>`;
+
+  if (kind === 'html') {
+    return `${bridgeScript}\n${code}`;
+  }
+
+  if (kind === 'css') {
+    return `<!doctype html><html><head><style>body{font-family:system-ui,sans-serif;padding:16px;margin:0;color:#1b1815;background:#f6f2e9;}\n${code}</style></head><body><div class="card container box"><h1>Heading Preview</h1><p>Paragraph preview with <a href="#preview">a link</a> and <button type="button">Button</button>.</p></div></body></html>`;
+  }
+
+  return `<!doctype html><html><head>${bridgeScript}</head><body><script>\ntry {\n${code}\n} catch (e) { console.error(e && e.message ? e.message : String(e)); }\n</script></body></html>`;
+}
+
 function VerbatimCodeBlock({
   language,
   code,
@@ -66,6 +96,46 @@ function VerbatimCodeBlock({
   const [stdinText, setStdinText] = useState('');
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<RunCodeResponse | null>(null);
+  const [sandboxRunId, setSandboxRunId] = useState<string | null>(null);
+
+  const langLower = language.trim().toLowerCase();
+  const isWebLang =
+    langLower === 'html' ||
+    langLower === 'css' ||
+    langLower === 'js' ||
+    langLower === 'javascript';
+
+  useEffect(() => {
+    if (!sandboxRunId) return;
+    function onMessage(e: MessageEvent) {
+      const payload = e.data as {
+        source?: string;
+        runId?: string;
+        type?: 'log' | 'err';
+        text?: string;
+      };
+      if (payload?.source !== 'pos-sandbox' || payload.runId !== sandboxRunId) {
+        return;
+      }
+      setResult((prev) => {
+        if (!prev) return prev;
+        if (payload.type === 'err') {
+          return {
+            ...prev,
+            ok: false,
+            stderr: prev.stderr ? `${prev.stderr}\n${payload.text}` : payload.text,
+          };
+        }
+        return {
+          ...prev,
+          stdout: prev.stdout ? `${prev.stdout}\n${payload.text}` : payload.text,
+        };
+      });
+    }
+
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [sandboxRunId]);
 
   async function handleCopy() {
     try {
@@ -78,6 +148,30 @@ function VerbatimCodeBlock({
   }
 
   async function handleRun() {
+    if (isWebLang) {
+      const id = crypto.randomUUID();
+      setSandboxRunId(id);
+      const kind =
+        langLower === 'html' ? 'html' : langLower === 'css' ? 'css' : 'js';
+      const srcDoc = buildSandboxedWebDoc(kind, code, id);
+      setResult({
+        ok: true,
+        exitCode: 0,
+        stdout: '',
+        stderr: '',
+        runtime:
+          kind === 'html'
+            ? 'HTML5 Sandbox'
+            : kind === 'css'
+              ? 'CSS Preview'
+              : 'Browser JS',
+        durationMs: 1,
+        htmlPreview: srcDoc,
+      });
+      return;
+    }
+
+    setSandboxRunId(null);
     setRunning(true);
     try {
       const res = await fetch('/api/code/run', {
@@ -113,20 +207,22 @@ function VerbatimCodeBlock({
         </span>
 
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setStdinOpen((prev) => !prev)}
-            aria-pressed={stdinOpen}
-            title="Toggle standard input (stdin)"
-            className={`inline-flex h-6 items-center gap-1 border px-2 font-mono text-[11px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] ${
-              stdinOpen
-                ? 'border-[var(--accent-peach)] text-[var(--accent-peach)]'
-                : 'border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]'
-            }`}
-          >
-            <Terminal className="h-3 w-3 stroke-[1.5]" />
-            <span>stdin</span>
-          </button>
+          {!isWebLang ? (
+            <button
+              type="button"
+              onClick={() => setStdinOpen((prev) => !prev)}
+              aria-pressed={stdinOpen}
+              title="Toggle standard input (stdin)"
+              className={`inline-flex h-6 items-center gap-1 border px-2 font-mono text-[11px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] ${
+                stdinOpen
+                  ? 'border-[var(--accent-peach)] text-[var(--accent-peach)]'
+                  : 'border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <Terminal className="h-3 w-3 stroke-[1.5]" />
+              <span>stdin</span>
+            </button>
+          ) : null}
 
           <button
             type="button"
@@ -166,7 +262,7 @@ function VerbatimCodeBlock({
         </div>
       </div>
 
-      {stdinOpen ? (
+      {stdinOpen && !isWebLang ? (
         <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2">
           <textarea
             rows={2}
@@ -213,13 +309,30 @@ function VerbatimCodeBlock({
             </div>
             <button
               type="button"
-              onClick={() => setResult(null)}
+              onClick={() => {
+                setResult(null);
+                setSandboxRunId(null);
+              }}
               aria-label="Clear output"
               className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
             >
               <X className="h-3 w-3 stroke-[1.5]" />
             </button>
           </div>
+
+          {result.htmlPreview ? (
+            <iframe
+              key={sandboxRunId ?? 'web-preview'}
+              sandbox="allow-scripts"
+              srcDoc={result.htmlPreview}
+              title="Code live preview"
+              className={`w-full border-0 bg-[#F6F2E9] ${
+                langLower === 'js' || langLower === 'javascript'
+                  ? 'hidden'
+                  : 'h-48'
+              }`}
+            />
+          ) : null}
 
           <div className="max-h-56 overflow-y-auto p-3 font-mono text-xs leading-relaxed">
             {result.error ? (
@@ -245,7 +358,10 @@ function VerbatimCodeBlock({
             {!result.error &&
             !result.compileError &&
             !result.stdout &&
-            !result.stderr ? (
+            !result.stderr &&
+            (!result.htmlPreview ||
+              langLower === 'js' ||
+              langLower === 'javascript') ? (
               <span className="text-[var(--ink-muted)]">(no output)</span>
             ) : null}
           </div>

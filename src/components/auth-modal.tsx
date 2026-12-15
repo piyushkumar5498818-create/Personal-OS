@@ -1,8 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Calendar, Check, Mail, X } from 'lucide-react';
-import { startGoogleCalendarOAuth } from '@/lib/gcal/oauth';
+import { Calendar, Check, LogIn, Mail, X } from 'lucide-react';
+import { startGoogleOAuth } from '@/lib/gcal/oauth';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 
 interface AuthModalProps {
@@ -12,7 +12,9 @@ interface AuthModalProps {
 export function AuthModal({ onClose }: AuthModalProps) {
   const [email, setEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [oauthLoading, setOauthLoading] = useState(false);
+  const [oauthMode, setOauthMode] = useState<'none' | 'google' | 'calendar'>(
+    'none'
+  );
   const [magicLinkSent, setMagicLinkSent] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -48,17 +50,17 @@ export function AuthModal({ onClose }: AuthModalProps) {
     }
   }
 
-  async function handleGoogleSignIn() {
-    setOauthLoading(true);
+  async function handleGoogleSignIn(includeCalendar: boolean) {
+    setOauthMode(includeCalendar ? 'calendar' : 'google');
     setErrorMessage(null);
 
     try {
-      await startGoogleCalendarOAuth();
+      await startGoogleOAuth({ includeCalendar });
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'Unable to start Google sign-in.'
       );
-      setOauthLoading(false);
+      setOauthMode('none');
     }
   }
 
@@ -87,7 +89,7 @@ export function AuthModal({ onClose }: AuthModalProps) {
             type="button"
             onClick={onClose}
             aria-label="Close sign in dialog"
-            className="inline-flex h-8 w-8 items-center justify-center border border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+            className="inline-flex h-8 w-8 items-center justify-center border border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]"
           >
             <X className="h-3.5 w-3.5 stroke-[1.5]" />
           </button>
@@ -135,30 +137,50 @@ export function AuthModal({ onClose }: AuthModalProps) {
           <div className="flex items-center gap-2">
             <div className="h-px flex-1 bg-[var(--border-hairline)]" />
             <span className="font-mono text-[10px] uppercase text-[var(--ink-muted)]">
-              or
+              Google Sign-In Options
             </span>
             <div className="h-px flex-1 bg-[var(--border-hairline)]" />
           </div>
 
-          <button
-            type="button"
-            onClick={handleGoogleSignIn}
-            disabled={oauthLoading}
-            className="inline-flex h-10 w-full items-center justify-center gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent-sage)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
-          >
-            <Calendar className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-peach)]" />
-            <span>
-              {oauthLoading
-                ? 'Redirecting to Google...'
-                : 'Continue with Google + Calendar'}
-            </span>
-          </button>
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => void handleGoogleSignIn(false)}
+              disabled={oauthMode !== 'none'}
+              className="flex w-full items-center justify-between gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2.5 text-left transition-colors hover:border-[var(--accent-sage)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+            >
+              <div>
+                <p className="text-xs font-medium text-[var(--ink-primary)]">
+                  {oauthMode === 'google'
+                    ? 'Redirecting to Google...'
+                    : 'Continue with Google'}
+                </p>
+                <p className="mt-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
+                  App sync only (Mac &amp; Phone notes/tasks)
+                </p>
+              </div>
+              <LogIn className="h-4 w-4 shrink-0 stroke-[1.5] text-[var(--accent-sage)]" />
+            </button>
 
-          <p className="font-mono text-[11px] leading-relaxed text-[var(--ink-muted)]">
-            Google sign-in requests{' '}
-            <span className="text-[var(--ink-primary)]">calendar.events</span>{' '}
-            offline access for Agenda sync.
-          </p>
+            <button
+              type="button"
+              onClick={() => void handleGoogleSignIn(true)}
+              disabled={oauthMode !== 'none'}
+              className="flex w-full items-center justify-between gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2.5 text-left transition-colors hover:border-[var(--accent-peach)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+            >
+              <div>
+                <p className="text-xs font-medium text-[var(--ink-primary)]">
+                  {oauthMode === 'calendar'
+                    ? 'Redirecting to Google...'
+                    : 'Continue with Google + Calendar'}
+                </p>
+                <p className="mt-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
+                  App sync + two-way Google Calendar
+                </p>
+              </div>
+              <Calendar className="h-4 w-4 shrink-0 stroke-[1.5] text-[var(--accent-peach)]" />
+            </button>
+          </div>
 
           {errorMessage ? (
             <div className="border border-[var(--accent-terracotta)]/60 bg-[var(--bg-surface)] px-3 py-2 font-mono text-xs text-[var(--ink-primary)]">

@@ -5,6 +5,7 @@ import {
   Calendar,
   CornerDownLeft,
   Folder as FolderIcon,
+  PanelLeft,
   Trash2,
   X,
 } from 'lucide-react';
@@ -24,6 +25,8 @@ interface TasksWorkspaceProps {
   folders: Folder[];
   nowMs: number;
   searchQuery: string;
+  showNavigator: boolean;
+  onToggleNavigator: () => void;
   explorerWidth: number;
   onExplorerWidthChange: (width: number) => void;
   onCreateTask: (input: {
@@ -54,6 +57,8 @@ export function TasksWorkspace({
   folders,
   nowMs,
   searchQuery,
+  showNavigator,
+  onToggleNavigator,
   explorerWidth,
   onExplorerWidthChange,
   onCreateTask,
@@ -140,49 +145,55 @@ export function TasksWorkspace({
 
   return (
     <div className="flex h-full min-h-0 flex-col md:flex-row">
-      {/* Left Explorer Tree for Tasks & Checklists */}
-      <div
-        style={{ '--explorer-w': `${explorerWidth}px` } as React.CSSProperties}
-        className="flex max-h-[34dvh] min-h-0 w-full shrink-0 flex-col border-b border-[var(--border-hairline)] md:max-h-none md:w-[var(--explorer-w)] md:border-b-0 md:border-r"
-      >
-        <FolderTree
-          section="checklists"
-          folders={taskFolders}
-          items={tasks}
-          selectedFolder={selectedFolder}
-          onSelectFolder={(sel) => {
-            setSelectedFolder(sel);
-            setExplicitFolderOverride(undefined);
-          }}
-          onCreateFolder={onCreateFolder}
-          onRenameFolder={onRenameFolder}
-          onDeleteFolder={(folderId) => {
-            if (selectedFolder === folderId) {
-              setSelectedFolder('all');
-            }
-            onDeleteFolder(folderId);
-          }}
-          onCreateItemInFolder={(folderId) => {
-            setSelectedFolder(folderId ?? 'root');
-            setExplicitFolderOverride(folderId);
-            requestAnimationFrame(() => inputRef.current?.focus());
-          }}
-          itemNoun="Task"
-        />
+      {/* Left Navigator Tree for Tasks & Checklists */}
+      {showNavigator ? (
+        <>
+          <div
+            style={{ '--explorer-w': `${explorerWidth}px` } as React.CSSProperties}
+            className="flex max-h-[34dvh] min-h-0 w-full shrink-0 flex-col border-b border-[var(--border-hairline)] md:max-h-none md:w-[var(--explorer-w)] md:border-b-0 md:border-r"
+          >
+            <FolderTree
+              section="checklists"
+              folders={taskFolders}
+              items={tasks}
+              selectedFolder={selectedFolder}
+              onSelectFolder={(sel) => {
+                setSelectedFolder(sel);
+                setExplicitFolderOverride(undefined);
+              }}
+              onCreateFolder={onCreateFolder}
+              onRenameFolder={onRenameFolder}
+              onDeleteFolder={(folderId) => {
+                if (selectedFolder === folderId) {
+                  setSelectedFolder('all');
+                }
+                onDeleteFolder(folderId);
+              }}
+              onCreateItemInFolder={(folderId) => {
+                setSelectedFolder(folderId ?? 'root');
+                setExplicitFolderOverride(folderId);
+                requestAnimationFrame(() => inputRef.current?.focus());
+              }}
+              compact={explorerWidth < 255}
+              onHideNavigator={onToggleNavigator}
+              itemNoun="Task"
+            />
 
-        <div className="hidden p-3 font-mono text-[11px] leading-relaxed text-[var(--ink-muted)] md:block">
-          Organize tasks &amp; checklists in nested folders or Root Directory, with optional due time and Google Calendar sync.
-        </div>
-      </div>
+            <div className="hidden p-3 font-mono text-[11px] leading-relaxed text-[var(--ink-muted)] md:block">
+              Organize tasks &amp; checklists in nested folders or Root Directory, with optional due time and Google Calendar sync.
+            </div>
+          </div>
 
-      <ResizeHandle
-        label="Resize Tasks explorer"
-        value={explorerWidth}
-        min={220}
-        max={420}
-        direction="grow-right"
-        onChange={onExplorerWidthChange}
-      />
+          <ResizeHandle
+            label="Resize Tasks navigator"
+            value={explorerWidth}
+            min={160}
+            max={440}
+            direction="grow-right"
+            onChange={onExplorerWidthChange}
+          />
+        </>
+      ) : null}
 
       {/* Right Tasks Stream + Folder & Schedule Capture */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -192,16 +203,29 @@ export function TasksWorkspace({
           className="shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]"
         >
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono text-[11px] text-[var(--ink-muted)]">
-              Viewing:{' '}
-              <span className="text-[var(--ink-primary)]">
-                {selectedFolder === 'all'
-                  ? 'All Tasks'
-                  : selectedFolder === 'root'
-                    ? 'Root Directory'
-                    : buildFolderPath(taskFolders, selectedFolder)}
+            <div className="flex items-center gap-2">
+              {!showNavigator ? (
+                <button
+                  type="button"
+                  onClick={onToggleNavigator}
+                  title="Show Navigator"
+                  className="hidden h-7 items-center gap-1 border border-transparent px-2 font-mono text-[11px] text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)] md:inline-flex"
+                >
+                  <PanelLeft className="h-3.5 w-3.5 stroke-[1.5]" />
+                  <span>Navigator</span>
+                </button>
+              ) : null}
+              <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                Viewing:{' '}
+                <span className="text-[var(--ink-primary)]">
+                  {selectedFolder === 'all'
+                    ? 'All Tasks'
+                    : selectedFolder === 'root'
+                      ? 'Root Directory'
+                      : buildFolderPath(taskFolders, selectedFolder)}
+                </span>
               </span>
-            </span>
+            </div>
 
             <div className="flex items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1">
               <FolderIcon className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--accent-peach)]" />

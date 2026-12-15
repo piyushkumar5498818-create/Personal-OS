@@ -106,7 +106,7 @@ export default function HomePage() {
 
   const [hydrated, setHydrated] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [activeSection, setActiveSection] = useState<NavSection>('tasks');
+  const [activeSection, setActiveSection] = useState<NavSection>('notes');
 
   const [captureText, setCaptureText] = useState('');
   const [captureMode, setCaptureMode] = useState<ItemType>('quick');
@@ -120,11 +120,39 @@ export default function HomePage() {
   const [syncPanelOpen, setSyncPanelOpen] = useState(false);
   const [draggingLeft, setDraggingLeft] = useState(false);
   const [draggingRight, setDraggingRight] = useState(false);
+  const [hoverLeftOpen, setHoverLeftOpen] = useState(false);
+  const [hoverRightOpen, setHoverRightOpen] = useState(false);
   const [undoState, setUndoState] = useState<UndoState | null>(null);
 
   const captureInputRef = useRef<HTMLTextAreaElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const notePushTimerRef = useRef<number | null>(null);
+  const leftHoverTimerRef = useRef<number | null>(null);
+  const rightHoverTimerRef = useRef<number | null>(null);
+
+  function scheduleHoverLeft(open: boolean) {
+    if (leftHoverTimerRef.current) {
+      window.clearTimeout(leftHoverTimerRef.current);
+      leftHoverTimerRef.current = null;
+    }
+    if (!settings.autoHideRails || settings.showLeftRail) return;
+    const delay = open ? settings.hoverRevealDelayMs : 180;
+    leftHoverTimerRef.current = window.setTimeout(() => {
+      setHoverLeftOpen(open);
+    }, delay);
+  }
+
+  function scheduleHoverRight(open: boolean) {
+    if (rightHoverTimerRef.current) {
+      window.clearTimeout(rightHoverTimerRef.current);
+      rightHoverTimerRef.current = null;
+    }
+    if (!settings.autoHideRails || settings.showRightRail) return;
+    const delay = open ? settings.hoverRevealDelayMs : 180;
+    rightHoverTimerRef.current = window.setTimeout(() => {
+      setHoverRightOpen(open);
+    }, delay);
+  }
 
   const handleDataHydrated = useCallback(
     (loadedItems: Item[], loadedFolders: Folder[]) => {
@@ -1026,15 +1054,38 @@ export default function HomePage() {
       ) : null}
 
       {/* Edge-to-edge 1 / 2 / 3-pane body */}
-      <div className="flex min-h-0 flex-1">
-        {/* Pane 1 (Tablet & Desktop >=768px): Resizable & Smoothly Collapsible Left Nav Rail */}
+      <div className="relative flex min-h-0 flex-1">
+        {/* Left hover hot-zone when auto-hidden */}
+        {settings.autoHideRails && !settings.showLeftRail ? (
+          <div
+            aria-hidden="true"
+            onMouseEnter={() => scheduleHoverLeft(true)}
+            onMouseLeave={() => scheduleHoverLeft(false)}
+            className="fixed top-13 bottom-0 left-0 z-30 hidden w-3 hover:bg-[var(--accent-sage)]/15 md:block"
+          />
+        ) : null}
+
+        {/* Pane 1 (Tablet & Desktop >=768px): Resizable, Hover-Bubble & Pinnable Left Nav Rail */}
         <LeftNavRail
           activeSection={activeSection}
           counts={sectionCounts}
-          visible={settings.showLeftRail}
+          pinned={settings.showLeftRail}
+          hovered={hoverLeftOpen}
           width={settings.leftRailWidth}
           dragging={draggingLeft}
-          onSelectSection={handleSelectSection}
+          onSelectSection={(section) => {
+            handleSelectSection(section);
+            if (!settings.showLeftRail) {
+              updateSettings({ showLeftRail: true });
+              setHoverLeftOpen(false);
+            }
+          }}
+          onTogglePin={() => {
+            updateSettings({ showLeftRail: !settings.showLeftRail });
+            setHoverLeftOpen(false);
+          }}
+          onMouseEnter={() => scheduleHoverLeft(true)}
+          onMouseLeave={() => scheduleHoverLeft(false)}
         />
 
         {settings.showLeftRail ? (
@@ -1042,7 +1093,7 @@ export default function HomePage() {
             label="Resize left navigation rail"
             value={settings.leftRailWidth}
             min={180}
-            max={360}
+            max={380}
             direction="grow-right"
             onChange={(next) => updateSettings({ leftRailWidth: next })}
             onDraggingChange={setDraggingLeft}
@@ -1153,9 +1204,21 @@ export default function HomePage() {
                 userId={user?.id ?? null}
                 folders={folders}
                 searchQuery={searchQuery}
+                showNavigator={settings.showNavigator}
+                onToggleNavigator={() =>
+                  updateSettings({ showNavigator: !settings.showNavigator })
+                }
                 explorerWidth={settings.explorerWidth}
                 onExplorerWidthChange={(width) =>
                   updateSettings({ explorerWidth: width })
+                }
+                htmlSplitWidth={settings.htmlSplitWidth}
+                onHtmlSplitWidthChange={(width) =>
+                  updateSettings({ htmlSplitWidth: width })
+                }
+                terminalHeight={settings.terminalHeight}
+                onTerminalHeightChange={(height) =>
+                  updateSettings({ terminalHeight: height })
                 }
                 onCreateNote={handleCreateNote}
                 onUpdateNote={handleUpdateItem}
@@ -1229,6 +1292,10 @@ export default function HomePage() {
                     folders={folders}
                     nowMs={nowMs}
                     searchQuery={searchQuery}
+                    showNavigator={settings.showNavigator}
+                    onToggleNavigator={() =>
+                      updateSettings({ showNavigator: !settings.showNavigator })
+                    }
                     explorerWidth={settings.explorerWidth}
                     onExplorerWidthChange={(width) =>
                       updateSettings({ explorerWidth: width })
@@ -1252,6 +1319,10 @@ export default function HomePage() {
                 folders={folders}
                 nowMs={nowMs}
                 searchQuery={searchQuery}
+                showNavigator={settings.showNavigator}
+                onToggleNavigator={() =>
+                  updateSettings({ showNavigator: !settings.showNavigator })
+                }
                 explorerWidth={settings.explorerWidth}
                 onExplorerWidthChange={(width) =>
                   updateSettings({ explorerWidth: width })
@@ -1275,8 +1346,8 @@ export default function HomePage() {
           <ResizeHandle
             label="Resize right agenda rail"
             value={settings.rightRailWidth}
-            min={280}
-            max={520}
+            min={260}
+            max={560}
             direction="grow-left"
             onChange={(next) => updateSettings({ rightRailWidth: next })}
             onDraggingChange={setDraggingRight}
@@ -1284,23 +1355,46 @@ export default function HomePage() {
           />
         ) : null}
 
-        {/* Pane 3 (Desktop >=1200px): Resizable & Smoothly Collapsible Right Agenda Rail */}
+        {/* Right hover hot-zone when auto-hidden */}
+        {settings.autoHideRails && !settings.showRightRail ? (
+          <div
+            aria-hidden="true"
+            onMouseEnter={() => scheduleHoverRight(true)}
+            onMouseLeave={() => scheduleHoverRight(false)}
+            className="fixed top-13 right-0 bottom-0 z-30 hidden w-3 hover:bg-[var(--accent-sage)]/15 min-[1200px]:block"
+          />
+        ) : null}
+
+        {/* Pane 3 (Desktop >=1200px): Resizable, Hover-Bubble & Pinnable Right Agenda Rail */}
         <aside
           aria-label="Google Calendar agenda"
-          aria-hidden={!settings.showRightRail}
-          style={{
-            width: settings.showRightRail
-              ? `${settings.rightRailWidth}px`
-              : '0px',
+          aria-hidden={!settings.showRightRail && !hoverRightOpen}
+          onMouseEnter={() => scheduleHoverRight(true)}
+          onMouseLeave={() => scheduleHoverRight(false)}
+          onClick={() => {
+            if (!settings.showRightRail && hoverRightOpen) {
+              updateSettings({ showRightRail: true });
+              setHoverRightOpen(false);
+            }
           }}
-          className={`hidden shrink-0 flex-col overflow-hidden bg-[var(--bg-canvas)] min-[1200px]:flex ${
-            settings.showRightRail
-              ? 'border-l border-[var(--border-hairline)] opacity-100'
-              : 'pointer-events-none border-l-0 opacity-0'
+          style={{
+            width:
+              settings.showRightRail || hoverRightOpen
+                ? `${settings.rightRailWidth}px`
+                : '0px',
+          }}
+          className={`${
+            !settings.showRightRail && hoverRightOpen
+              ? 'fixed top-13 right-0 bottom-0 z-40 border-l border-[var(--border-hairline)]'
+              : 'relative shrink-0'
+          } hidden flex-col overflow-hidden bg-[var(--bg-canvas)] min-[1200px]:flex ${
+            settings.showRightRail || hoverRightOpen
+              ? 'border-l border-[var(--border-hairline)] opacity-100 translate-x-0 scale-100'
+              : 'pointer-events-none border-l-0 opacity-0 translate-x-2 scale-[0.98]'
           } ${
             draggingRight
               ? 'transition-none'
-              : 'transition-[width,opacity] duration-200 ease-out'
+              : 'transition-[width,opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]'
           }`}
         >
           <div

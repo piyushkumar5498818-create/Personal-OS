@@ -44,7 +44,7 @@ export function AccessibilityModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[88dvh] w-full max-w-lg overflow-y-auto border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
+        className="max-h-[88dvh] w-full max-w-xl overflow-y-auto border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
       >
         <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5">
           <div className="flex items-center gap-2.5">
@@ -54,7 +54,7 @@ export function AccessibilityModal({
                 Accessibility &amp; Appearance
               </h2>
               <p className="font-mono text-[11px] text-[var(--ink-muted)]">
-                Themes, panel spacing, navbar visibility &amp; widths
+                10 themes, hover-reveal delay, auto-hide rails &amp; panel widths
               </p>
             </div>
           </div>
@@ -70,13 +70,13 @@ export function AccessibilityModal({
         </div>
 
         <div className="space-y-6 p-5">
-          {/* Themes */}
+          {/* 10 VS Code-Inspired Themes */}
           <section className="space-y-2.5">
             <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
               <Palette className="h-3.5 w-3.5 stroke-[1.5]" />
-              <span>Color Theme</span>
+              <span>Color Theme (with Syntax Highlighting)</span>
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               {THEME_OPTIONS.map((opt) => {
                 const active = settings.theme === opt.id;
                 return (
@@ -84,7 +84,7 @@ export function AccessibilityModal({
                     key={opt.id}
                     type="button"
                     onClick={() => onUpdate({ theme: opt.id })}
-                    className={`flex items-center justify-between gap-2 border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] ${
+                    className={`flex items-center justify-between gap-2 border p-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] ${
                       active
                         ? 'border-[var(--accent-sage)] bg-[var(--bg-surface)]'
                         : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-surface)]'
@@ -143,25 +143,35 @@ export function AccessibilityModal({
             </div>
           </section>
 
-          {/* Navbar Visibility & Accessibility Options */}
+          {/* Auto-Hide, Hover Delay & Accessibility */}
           <section className="space-y-2.5">
             <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
               <Eye className="h-3.5 w-3.5 stroke-[1.5]" />
-              <span>Navigation &amp; Accessibility</span>
+              <span>Navigation Auto-Hide &amp; Accessibility</span>
             </div>
 
             <div className="divide-y divide-[var(--border-hairline)] border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
               {(
                 [
                   {
+                    key: 'autoHideRails' as const,
+                    label: 'Auto-Hide Sidebars (Hover Edges to Reveal)',
+                    hint: 'Start focused on Notes',
+                  },
+                  {
                     key: 'showLeftRail' as const,
-                    label: 'Show Left Navigation Rail',
+                    label: 'Pin Left Navigation Rail Open',
                     hint: 'Cmd+B',
                   },
                   {
                     key: 'showRightRail' as const,
-                    label: 'Show Right Agenda Rail',
+                    label: 'Pin Right Agenda Rail Open',
                     hint: 'Cmd+J',
+                  },
+                  {
+                    key: 'showNavigator' as const,
+                    label: 'Show Navigator Folder Column',
+                    hint: 'Notes & Tasks tree',
                   },
                   {
                     key: 'showTopBar' as const,
@@ -188,7 +198,9 @@ export function AccessibilityModal({
                     role="switch"
                     aria-checked={enabled}
                     onClick={() =>
-                      onUpdate({ [toggle.key]: !enabled } as Partial<WorkspaceSettings>)
+                      onUpdate({
+                        [toggle.key]: !enabled,
+                      } as Partial<WorkspaceSettings>)
                     }
                     className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--bg-canvas)]"
                   >
@@ -212,10 +224,32 @@ export function AccessibilityModal({
                   </button>
                 );
               })}
+
+              <div className="px-3.5 py-3">
+                <div className="mb-1 flex justify-between font-mono text-[11px]">
+                  <span className="text-[var(--ink-primary)]">
+                    Hover Reveal Delay (Nav &amp; Agenda)
+                  </span>
+                  <span className="text-[var(--accent-sage)]">
+                    {settings.hoverRevealDelayMs}ms
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1000}
+                  step={50}
+                  value={settings.hoverRevealDelayMs}
+                  onChange={(e) =>
+                    onUpdate({ hoverRevealDelayMs: Number(e.target.value) })
+                  }
+                  className="w-full accent-[var(--accent-sage)]"
+                />
+              </div>
             </div>
           </section>
 
-          {/* Width Sliders */}
+          {/* Panel Width Sliders */}
           <section className="space-y-3">
             <div className="flex items-center justify-between">
               <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
@@ -242,7 +276,7 @@ export function AccessibilityModal({
                 <input
                   type="range"
                   min={180}
-                  max={360}
+                  max={380}
                   value={settings.leftRailWidth}
                   onChange={(e) =>
                     onUpdate({ leftRailWidth: Number(e.target.value) })
@@ -254,7 +288,7 @@ export function AccessibilityModal({
               <label className="block space-y-1">
                 <div className="flex justify-between font-mono text-[11px]">
                   <span className="text-[var(--ink-primary)]">
-                    Notes / Tasks Explorer
+                    Navigator Column
                   </span>
                   <span className="text-[var(--ink-muted)]">
                     {settings.explorerWidth}px
@@ -262,11 +296,32 @@ export function AccessibilityModal({
                 </div>
                 <input
                   type="range"
-                  min={220}
-                  max={420}
+                  min={160}
+                  max={440}
                   value={settings.explorerWidth}
                   onChange={(e) =>
                     onUpdate({ explorerWidth: Number(e.target.value) })
+                  }
+                  className="w-full accent-[var(--accent-sage)]"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between font-mono text-[11px]">
+                  <span className="text-[var(--ink-primary)]">
+                    HTML Split Preview
+                  </span>
+                  <span className="text-[var(--ink-muted)]">
+                    {settings.htmlSplitWidth}px
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={240}
+                  max={680}
+                  value={settings.htmlSplitWidth}
+                  onChange={(e) =>
+                    onUpdate({ htmlSplitWidth: Number(e.target.value) })
                   }
                   className="w-full accent-[var(--accent-sage)]"
                 />
@@ -283,8 +338,8 @@ export function AccessibilityModal({
                 </div>
                 <input
                   type="range"
-                  min={280}
-                  max={520}
+                  min={260}
+                  max={560}
                   value={settings.rightRailWidth}
                   onChange={(e) =>
                     onUpdate({ rightRailWidth: Number(e.target.value) })

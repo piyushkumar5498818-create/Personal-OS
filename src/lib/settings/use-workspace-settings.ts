@@ -2,7 +2,18 @@
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 
-export type ThemeMode = 'evening' | 'paper' | 'aura' | 'jellyfish';
+export type ThemeMode =
+  | 'evening'
+  | 'paper'
+  | 'aura'
+  | 'jellyfish'
+  | 'dracula'
+  | 'nord'
+  | 'tokyo-night'
+  | 'gruvbox'
+  | 'one-dark'
+  | 'catppuccin';
+
 export type DensityMode = 'compact' | 'comfortable' | 'spacious';
 
 export interface WorkspaceSettings {
@@ -11,9 +22,14 @@ export interface WorkspaceSettings {
   showTopBar: boolean;
   showLeftRail: boolean;
   showRightRail: boolean;
+  showNavigator: boolean;
+  autoHideRails: boolean;
+  hoverRevealDelayMs: number;
   leftRailWidth: number;
   rightRailWidth: number;
   explorerWidth: number;
+  htmlSplitWidth: number;
+  terminalHeight: number;
   reducedMotion: boolean;
   largeText: boolean;
 }
@@ -48,22 +64,63 @@ export const THEME_OPTIONS: ReadonlyArray<{
     subtitle: 'VS Code deep seafoam',
     swatches: ['#131820', '#48C9B0', '#F2A679'],
   },
+  {
+    id: 'dracula',
+    label: 'Dracula',
+    subtitle: 'Classic high-contrast dark',
+    swatches: ['#1E1F29', '#50FA7B', '#FF79C6'],
+  },
+  {
+    id: 'nord',
+    label: 'Nord',
+    subtitle: 'Arctic slate & frost',
+    swatches: ['#242933', '#88C0D0', '#D08770'],
+  },
+  {
+    id: 'tokyo-night',
+    label: 'Tokyo Night',
+    subtitle: 'Midnight indigo & cyan',
+    swatches: ['#16161E', '#7AA2F7', '#FF9E64'],
+  },
+  {
+    id: 'gruvbox',
+    label: 'Gruvbox',
+    subtitle: 'Retro warm earth',
+    swatches: ['#1D2021', '#98971A', '#FE8019'],
+  },
+  {
+    id: 'one-dark',
+    label: 'One Dark',
+    subtitle: 'Atom/VS Code balanced',
+    swatches: ['#1E222A', '#61AFEF', '#D19A66'],
+  },
+  {
+    id: 'catppuccin',
+    label: 'Catppuccin',
+    subtitle: 'Mocha pastel contrast',
+    swatches: ['#181825', '#A6E3A1', '#FAB387'],
+  },
 ];
 
 export const DEFAULT_SETTINGS: WorkspaceSettings = {
   theme: 'evening',
   density: 'spacious',
   showTopBar: true,
-  showLeftRail: true,
-  showRightRail: true,
+  showLeftRail: false,
+  showRightRail: false,
+  showNavigator: true,
+  autoHideRails: true,
+  hoverRevealDelayMs: 280,
   leftRailWidth: 240,
   rightRailWidth: 360,
-  explorerWidth: 280,
+  explorerWidth: 270,
+  htmlSplitWidth: 380,
+  terminalHeight: 200,
   reducedMotion: false,
   largeText: false,
 };
 
-const STORAGE_KEY = 'personal-os:workspace-settings';
+const STORAGE_KEY = 'personal-os:workspace-settings-v2';
 const SETTINGS_EVENT = 'personal-os-settings-change';
 
 let cachedRaw: string | null = null;
@@ -73,12 +130,11 @@ function clamp(val: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, val));
 }
 
+const VALID_THEMES = new Set<ThemeMode>(THEME_OPTIONS.map((t) => t.id));
+
 function normalizeSettings(raw: Partial<WorkspaceSettings>): WorkspaceSettings {
   const theme: ThemeMode =
-    raw.theme === 'paper' ||
-    raw.theme === 'aura' ||
-    raw.theme === 'jellyfish' ||
-    raw.theme === 'evening'
+    raw.theme && VALID_THEMES.has(raw.theme)
       ? raw.theme
       : DEFAULT_SETTINGS.theme;
 
@@ -104,18 +160,38 @@ function normalizeSettings(raw: Partial<WorkspaceSettings>): WorkspaceSettings {
       typeof raw.showRightRail === 'boolean'
         ? raw.showRightRail
         : DEFAULT_SETTINGS.showRightRail,
+    showNavigator:
+      typeof raw.showNavigator === 'boolean'
+        ? raw.showNavigator
+        : DEFAULT_SETTINGS.showNavigator,
+    autoHideRails:
+      typeof raw.autoHideRails === 'boolean'
+        ? raw.autoHideRails
+        : DEFAULT_SETTINGS.autoHideRails,
+    hoverRevealDelayMs:
+      typeof raw.hoverRevealDelayMs === 'number'
+        ? clamp(raw.hoverRevealDelayMs, 0, 1000)
+        : DEFAULT_SETTINGS.hoverRevealDelayMs,
     leftRailWidth:
       typeof raw.leftRailWidth === 'number'
-        ? clamp(raw.leftRailWidth, 180, 360)
+        ? clamp(raw.leftRailWidth, 180, 380)
         : DEFAULT_SETTINGS.leftRailWidth,
     rightRailWidth:
       typeof raw.rightRailWidth === 'number'
-        ? clamp(raw.rightRailWidth, 280, 520)
+        ? clamp(raw.rightRailWidth, 260, 560)
         : DEFAULT_SETTINGS.rightRailWidth,
     explorerWidth:
       typeof raw.explorerWidth === 'number'
-        ? clamp(raw.explorerWidth, 220, 420)
+        ? clamp(raw.explorerWidth, 160, 440)
         : DEFAULT_SETTINGS.explorerWidth,
+    htmlSplitWidth:
+      typeof raw.htmlSplitWidth === 'number'
+        ? clamp(raw.htmlSplitWidth, 240, 680)
+        : DEFAULT_SETTINGS.htmlSplitWidth,
+    terminalHeight:
+      typeof raw.terminalHeight === 'number'
+        ? clamp(raw.terminalHeight, 120, 420)
+        : DEFAULT_SETTINGS.terminalHeight,
     reducedMotion:
       typeof raw.reducedMotion === 'boolean'
         ? raw.reducedMotion
@@ -135,12 +211,7 @@ function getSettingsSnapshot(): WorkspaceSettings {
   }
   cachedRaw = raw;
   if (!raw) {
-    // Migrate legacy theme preference if present
-    const legacyTheme = window.localStorage.getItem('personal-os:theme');
-    cachedSnapshot =
-      legacyTheme === 'paper'
-        ? { ...DEFAULT_SETTINGS, theme: 'paper' }
-        : DEFAULT_SETTINGS;
+    cachedSnapshot = DEFAULT_SETTINGS;
     return cachedSnapshot;
   }
   try {
@@ -224,9 +295,8 @@ export function useWorkspaceSettings() {
 
   const cycleTheme = useCallback(() => {
     const current = getSettingsSnapshot();
-    const order: ThemeMode[] = ['evening', 'paper', 'aura', 'jellyfish'];
-    const idx = order.indexOf(current.theme);
-    const nextTheme = order[(idx + 1) % order.length];
+    const idx = THEME_OPTIONS.findIndex((t) => t.id === current.theme);
+    const nextTheme = THEME_OPTIONS[(idx + 1) % THEME_OPTIONS.length].id;
     persistSettings({ ...current, theme: nextTheme });
   }, []);
 
@@ -237,9 +307,14 @@ export function useWorkspaceSettings() {
       showTopBar: DEFAULT_SETTINGS.showTopBar,
       showLeftRail: DEFAULT_SETTINGS.showLeftRail,
       showRightRail: DEFAULT_SETTINGS.showRightRail,
+      showNavigator: DEFAULT_SETTINGS.showNavigator,
+      autoHideRails: DEFAULT_SETTINGS.autoHideRails,
+      hoverRevealDelayMs: DEFAULT_SETTINGS.hoverRevealDelayMs,
       leftRailWidth: DEFAULT_SETTINGS.leftRailWidth,
       rightRailWidth: DEFAULT_SETTINGS.rightRailWidth,
       explorerWidth: DEFAULT_SETTINGS.explorerWidth,
+      htmlSplitWidth: DEFAULT_SETTINGS.htmlSplitWidth,
+      terminalHeight: DEFAULT_SETTINGS.terminalHeight,
       density: DEFAULT_SETTINGS.density,
     });
   }, []);

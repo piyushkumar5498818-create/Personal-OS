@@ -31,6 +31,8 @@ interface FolderTreeProps {
   onCreateItemInFolder: (folderId: string | null) => void;
   onImportDirectory?: (files: FileList, targetParentId: string | null) => void;
   importing?: boolean;
+  compact?: boolean;
+  onHideNavigator?: () => void;
   itemNoun: string;
 }
 
@@ -46,6 +48,8 @@ export function FolderTree({
   onCreateItemInFolder,
   onImportDirectory,
   importing = false,
+  compact = false,
+  onHideNavigator,
   itemNoun,
 }: FolderTreeProps) {
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
@@ -351,11 +355,11 @@ export function FolderTree({
 
   return (
     <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
-      <div className="flex items-center justify-between gap-2 px-3 py-2.5">
-        <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
-          Explorer
+      <div className="flex items-center justify-between gap-1.5 px-2.5 py-2.5">
+        <span className="truncate font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
+          Navigator
         </span>
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1">
           {onImportDirectory ? (
             <>
               <input
@@ -375,10 +379,13 @@ export function FolderTree({
                 disabled={importing}
                 onClick={() => importInputRef.current?.click()}
                 title="Import folder hierarchy and files from Finder / Explorer"
-                className="inline-flex h-7 items-center gap-1 border border-transparent px-2 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)] disabled:opacity-50"
+                aria-label="Import folder"
+                className="inline-flex h-7 items-center gap-1 border border-transparent px-1.5 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)] disabled:opacity-50"
               >
-                <FolderInput className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-peach)]" />
-                <span>{importing ? 'Importing' : 'Import'}</span>
+                <FolderInput className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--accent-peach)]" />
+                {!compact ? (
+                  <span>{importing ? 'Importing' : 'Import'}</span>
+                ) : null}
               </button>
             </>
           ) : null}
@@ -389,20 +396,33 @@ export function FolderTree({
               setNewFolderName('');
             }}
             title="New folder"
-            className="inline-flex h-7 items-center gap-1 border border-transparent px-2 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)]"
+            aria-label="New folder"
+            className="inline-flex h-7 items-center gap-1 border border-transparent px-1.5 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)]"
           >
-            <FolderPlus className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-peach)]" />
-            <span>Folder</span>
+            <FolderPlus className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--accent-peach)]" />
+            {!compact ? <span>Folder</span> : null}
           </button>
           <button
             type="button"
             onClick={() => onCreateItemInFolder(activeTargetFolderId)}
             title={`New ${itemNoun}`}
-            className="inline-flex h-7 items-center gap-1 border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-2.5 font-mono text-[11px] text-[var(--on-accent)] hover:opacity-90"
+            aria-label={`New ${itemNoun}`}
+            className="inline-flex h-7 items-center gap-1 border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-2 font-mono text-[11px] text-[var(--on-accent)] hover:opacity-90"
           >
-            <FilePlus className="h-3.5 w-3.5 stroke-[1.5]" />
-            <span>{itemNoun}</span>
+            <FilePlus className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
+            {!compact ? <span>{itemNoun}</span> : null}
           </button>
+          {onHideNavigator ? (
+            <button
+              type="button"
+              onClick={onHideNavigator}
+              title="Hide Navigator"
+              aria-label="Hide Navigator"
+              className="hidden h-7 w-7 items-center justify-center border border-transparent text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)] md:inline-flex"
+            >
+              <X className="h-3.5 w-3.5 stroke-[1.5]" />
+            </button>
+          ) : null}
         </div>
       </div>
 

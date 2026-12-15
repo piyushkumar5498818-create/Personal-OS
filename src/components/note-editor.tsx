@@ -8,10 +8,15 @@ import {
   Eye,
   Folder as FolderIcon,
   Pencil,
+  Terminal,
   Trash2,
 } from 'lucide-react';
-import { NoteBodyPreview } from '@/components/code-block-renderer';
+import {
+  NoteBodyPreview,
+  type HtmlPreviewPayload,
+} from '@/components/code-block-renderer';
 import { NoteAttachmentsStrip } from '@/components/note-attachments';
+import type { TerminalOutputPayload } from '@/components/terminal-panel';
 import {
   deleteNoteAttachment,
   savePastedImageLocally,
@@ -26,26 +31,43 @@ interface NoteEditorProps {
   note: Item;
   userId: string | null;
   folders: Folder[];
+  stdinText: string;
   onUpdate: (
     id: string,
     patch: Partial<Pick<Item, 'title' | 'body' | 'folder_id' | 'attachments'>>
   ) => void;
   onDelete: (note: Item) => void;
   onBackMobile?: () => void;
+  onTerminalStart?: () => void;
+  onTerminalResult?: (res: TerminalOutputPayload) => void;
+  onToggleTerminal?: () => void;
+  onOpenHtmlPreview?: (preview: HtmlPreviewPayload) => void;
 }
 
 export function NoteEditor({
   note,
   userId,
   folders,
+  stdinText,
   onUpdate,
   onDelete,
   onBackMobile,
+  onTerminalStart,
+  onTerminalResult,
+  onToggleTerminal,
+  onOpenHtmlPreview,
 }: NoteEditorProps) {
   const [paneMode, setPaneMode] = useState<EditorPaneMode>('split');
   const [codeLang, setCodeLang] = useState('cpp');
   const [pastingImage, setPastingImage] = useState(false);
+  const [editWidthPct, setEditWidthPct] = useState(50);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const folderOptions = useMemo(
+    () => getFolderOptions(folders, 'notes'),
+    [folders]
+  );
 
   async function handlePaste(e: React.ClipboardEvent<HTMLElement>) {
     const clipItems = Array.from(e.clipboardData?.items ?? []);
@@ -70,11 +92,6 @@ export function NoteEditor({
     const remaining = await deleteNoteAttachment(note, attachmentId);
     onUpdate(note.id, { attachments: remaining });
   }
-
-  const folderOptions = useMemo(
-    () => getFolderOptions(folders, 'notes'),
-    [folders]
-  );
 
   function insertCodeBlock() {
     const el = textareaRef.current;
@@ -113,6 +130,28 @@ export function NoteEditor({
     });
   }
 
+  function handleSplitDrag(e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const container = splitContainerRef.current;
+    if (!container) return;
+
+    function onMove(ev: PointerEvent) {
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const pct = ((ev.clientX - rect.left) / rect.width) * 100;
+      setEditWidthPct(Math.min(78, Math.max(22, Math.round(pct))));
+    }
+
+    function onUp() {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    }
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+
   return (
     <div
       onPaste={(e) => void handlePaste(e)}
@@ -126,14 +165,14 @@ export function NoteEditor({
               type="button"
               onClick={onBackMobile}
               aria-label="Back to notes list"
-              className="inline-flex h-8 items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 font-mono text-xs text-[var(--ink-primary)] md:hidden"
+              className="inline-flex h-8 items-center gap-1 border border-transparent px-2 font-mono text-xs text-[var(--ink-primary)] hover:border-[var(--border-hairline)] md:hidden"
             >
               <ArrowLeft className="h-3.5 w-3.5 stroke-[1.5]" />
               <span>Notes</span>
             </button>
           ) : null}
 
-          <div className="flex items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1">
+          <div className="flex items-center gap-1.5 border border-transparent px-2 py-1 hover:border-[var(--border-hairline)]">
             <FolderIcon className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--accent-peach)]" />
             <select
               aria-label="Note folder"
@@ -185,6 +224,18 @@ export function NoteEditor({
               <span>Code</span>
             </button>
           </div>
+
+          {onToggleTerminal ? (
+            <button
+              type="button"
+              onClick={onToggleTerminal}
+              title="Toggle Terminal"
+              className="inline-flex h-8 items-center gap-1 border border-transparent px-2 font-mono text-[11px] text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]"
+            >
+              <Terminal className="h-3.5 w-3.5 stroke-[1.5]" />
+              <span className="hidden sm:inline">Terminal</span>
+            </button>
+          ) : null}
 
           <div className="flex border border-transparent transition-colors hover:border-[var(--border-hairline)]">
             {(
@@ -253,14 +304,19 @@ export function NoteEditor({
         onRemove={(id) => void handleRemoveAttachment(id)}
       />
 
-      {/* Editor / Split / Preview Body */}
-      <div className="flex min-h-0 flex-1">
+      {/* Editor / Split / Preview Body with Resizable Divider */}
+      <div ref={splitContainerRef} className="flex min-h-0 flex-1">
         {paneMode === 'edit' || paneMode === 'split' ? (
           <div
-            className={`flex min-h-0 flex-1 flex-col ${
+            style={
               paneMode === 'split'
-                ? 'lg:border-r lg:border-[var(--border-hairline)]'
-                : ''
+                ? { width: `${editWidthPct}%` }
+                : undefined
+            }
+            className={`flex min-h-0 flex-col ${
+              paneMode === 'split'
+                ? 'w-full lg:w-auto lg:shrink-0 lg:border-r lg:border-[var(--border-hairline)]'
+                : 'flex-1'
             }`}
           >
             <textarea
@@ -268,7 +324,6 @@ export function NoteEditor({
               value={note.body}
               onChange={(e) => onUpdate(note.id, { body: e.target.value })}
               onKeyDown={(e) => {
-                // Insert literal tab or 2 spaces cleanly inside code blocks without losing focus
                 if (e.key === 'Tab') {
                   e.preventDefault();
                   const el = e.currentTarget;
@@ -289,13 +344,30 @@ export function NoteEditor({
           </div>
         ) : null}
 
+        {paneMode === 'split' ? (
+          <div
+            role="separator"
+            aria-label="Resize edit and preview split"
+            onPointerDown={handleSplitDrag}
+            className="hidden w-[6px] -mx-[3px] shrink-0 cursor-col-resize items-stretch justify-center lg:flex"
+          >
+            <span className="w-[2px] bg-transparent transition-colors hover:bg-[var(--accent-sage)]" />
+          </div>
+        ) : null}
+
         {paneMode === 'preview' || paneMode === 'split' ? (
           <div
             className={`min-h-0 flex-1 overflow-y-auto p-4 ${
               paneMode === 'split' ? 'hidden lg:block' : ''
             }`}
           >
-            <NoteBodyPreview body={note.body} />
+            <NoteBodyPreview
+              body={note.body}
+              stdinText={stdinText}
+              onTerminalStart={onTerminalStart}
+              onTerminalResult={onTerminalResult}
+              onOpenHtmlPreview={onOpenHtmlPreview}
+            />
           </div>
         ) : null}
       </div>

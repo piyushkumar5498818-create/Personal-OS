@@ -1,24 +1,29 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Check, Copy, Play, RefreshCw, Terminal, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Check, Copy, Play, RefreshCw } from 'lucide-react';
+import type { TerminalOutputPayload } from '@/components/terminal-panel';
+import { tokenizeCodeVerbatim, type TokenKind } from '@/lib/code/highlight';
 
 type BodySegment =
   | { kind: 'text'; value: string }
   | { kind: 'code'; language: string; code: string };
 
-interface RunCodeResponse {
-  ok?: boolean;
-  exitCode?: number | null;
-  stdout?: string;
-  stderr?: string;
-  compileError?: string;
-  runtime?: string;
-  durationMs?: number;
-  timedOut?: boolean;
-  error?: string;
-  htmlPreview?: string;
+export interface HtmlPreviewPayload {
+  title: string;
+  srcDoc: string;
+  kind: 'html' | 'css';
 }
+
+const TOKEN_COLOR_CLASS: Record<TokenKind, string> = {
+  plain: 'text-[var(--ink-primary)]',
+  keyword: 'text-[var(--syn-keyword)]',
+  type: 'text-[var(--syn-type)]',
+  string: 'text-[var(--syn-string)]',
+  number: 'text-[var(--syn-number)]',
+  comment: 'text-[var(--syn-comment)] italic',
+  func: 'text-[var(--syn-func)]',
+};
 
 /**
  * Splits note markdown body into prose segments and verbatim fenced code blocks
@@ -87,26 +92,37 @@ function buildSandboxedWebDoc(
 function VerbatimCodeBlock({
   language,
   code,
+  stdinText,
+  onTerminalStart,
+  onTerminalResult,
+  onOpenHtmlPreview,
 }: {
   language: string;
   code: string;
+  stdinText: string;
+  onTerminalStart?: () => void;
+  onTerminalResult?: (res: TerminalOutputPayload) => void;
+  onOpenHtmlPreview?: (preview: HtmlPreviewPayload) => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const [stdinOpen, setStdinOpen] = useState(false);
-  const [stdinText, setStdinText] = useState('');
   const [running, setRunning] = useState(false);
-  const [result, setResult] = useState<RunCodeResponse | null>(null);
+  const [inlinePreviewDoc, setInlinePreviewDoc] = useState<string | null>(null);
   const [sandboxRunId, setSandboxRunId] = useState<string | null>(null);
 
+  const tokens = useMemo(
+    () => tokenizeCodeVerbatim(code, language),
+    [code, language]
+  );
+
   const langLower = language.trim().toLowerCase();
-  const isWebLang =
-    langLower === 'html' ||
-    langLower === 'css' ||
-    langLower === 'js' ||
-    langLower === 'javascript';
+  const isHtmlOrCss = langLower === 'html' || langLower === 'css';
+  const isJs = langLower === 'js' || langLower === 'javascript';
 
   useEffect(() => {
-    if (!sandboxRunId) return;
+    if (!sandboxRunId || !onTerminalResult) return;
+    let logs = '';
+    let errs = '';
+
     function onMessage(e: MessageEvent) {
       const payload = e.data as {
         source?: string;
@@ -117,25 +133,24 @@ function VerbatimCodeBlock({
       if (payload?.source !== 'pos-sandbox' || payload.runId !== sandboxRunId) {
         return;
       }
-      setResult((prev) => {
-        if (!prev) return prev;
-        if (payload.type === 'err') {
-          return {
-            ...prev,
-            ok: false,
-            stderr: prev.stderr ? `${prev.stderr}\n${payload.text}` : payload.text,
-          };
-        }
-        return {
-          ...prev,
-          stdout: prev.stdout ? `${prev.stdout}\n${payload.text}` : payload.text,
-        };
+      if (payload.type === 'err') {
+        errs = errs ? `${errs}\n${payload.text}` : (payload.text ?? '');
+      } else {
+        logs = logs ? `${logs}\n${payload.text}` : (payload.text ?? '');
+      }
+      onTerminalResult?.({
+        ok: !errs,
+        exitCode: errs ? 1 : 0,
+        stdout: logs,
+        stderr: errs,
+        runtime: 'Browser JS Sandbox',
+        durationMs: 1,
       });
     }
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [sandboxRunId]);
+  }, [sandboxRunId, onTerminalResult]);
 
   async function handleCopy() {
     try {
@@ -148,31 +163,40 @@ function VerbatimCodeBlock({
   }
 
   async function handleRun() {
-    if (isWebLang) {
+    if (isHtmlOrCss) {
+      const id = crypto.randomUUID();
+      const kind = langLower === 'html' ? 'html' : 'css';
+      const srcDoc = buildSandboxedWebDoc(kind, code, id);
+      if (onOpenHtmlPreview) {
+        onOpenHtmlPreview({
+          title: `${kind.toUpperCase()} Preview`,
+          srcDoc,
+          kind,
+        });
+      } else {
+        setInlinePreviewDoc(srcDoc);
+      }
+      return;
+    }
+
+    if (isJs) {
       const id = crypto.randomUUID();
       setSandboxRunId(id);
-      const kind =
-        langLower === 'html' ? 'html' : langLower === 'css' ? 'css' : 'js';
-      const srcDoc = buildSandboxedWebDoc(kind, code, id);
-      setResult({
+      const srcDoc = buildSandboxedWebDoc('js', code, id);
+      setInlinePreviewDoc(srcDoc);
+      onTerminalResult?.({
         ok: true,
         exitCode: 0,
         stdout: '',
         stderr: '',
-        runtime:
-          kind === 'html'
-            ? 'HTML5 Sandbox'
-            : kind === 'css'
-              ? 'CSS Preview'
-              : 'Browser JS',
+        runtime: 'Browser JS Sandbox',
         durationMs: 1,
-        htmlPreview: srcDoc,
       });
       return;
     }
 
-    setSandboxRunId(null);
     setRunning(true);
+    onTerminalStart?.();
     try {
       const res = await fetch('/api/code/run', {
         method: 'POST',
@@ -183,10 +207,10 @@ function VerbatimCodeBlock({
           stdin: stdinText,
         }),
       });
-      const data = (await res.json()) as RunCodeResponse;
-      setResult(data);
+      const data = (await res.json()) as TerminalOutputPayload;
+      onTerminalResult?.({ ...data, language });
     } catch (err) {
-      setResult({
+      onTerminalResult?.({
         ok: false,
         error: err instanceof Error ? err.message : 'Execution request failed.',
       });
@@ -194,10 +218,6 @@ function VerbatimCodeBlock({
       setRunning(false);
     }
   }
-
-  const hasError = Boolean(
-    result && (!result.ok || result.error || result.compileError)
-  );
 
   return (
     <div className="my-3 border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
@@ -207,23 +227,6 @@ function VerbatimCodeBlock({
         </span>
 
         <div className="flex items-center gap-1.5">
-          {!isWebLang ? (
-            <button
-              type="button"
-              onClick={() => setStdinOpen((prev) => !prev)}
-              aria-pressed={stdinOpen}
-              title="Toggle standard input (stdin)"
-              className={`inline-flex h-6 items-center gap-1 border px-2 font-mono text-[11px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] ${
-                stdinOpen
-                  ? 'border-[var(--accent-peach)] text-[var(--accent-peach)]'
-                  : 'border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              <Terminal className="h-3 w-3 stroke-[1.5]" />
-              <span>stdin</span>
-            </button>
-          ) : null}
-
           <button
             type="button"
             onClick={() => void handleRun()}
@@ -235,7 +238,13 @@ function VerbatimCodeBlock({
             ) : (
               <Play className="h-3 w-3 stroke-[1.5]" />
             )}
-            <span>{running ? 'Running' : 'Run'}</span>
+            <span>
+              {running
+                ? 'Running'
+                : isHtmlOrCss
+                  ? 'Preview'
+                  : 'Run'}
+            </span>
           </button>
 
           <button
@@ -262,116 +271,49 @@ function VerbatimCodeBlock({
         </div>
       </div>
 
-      {stdinOpen && !isWebLang ? (
-        <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2">
-          <textarea
-            rows={2}
-            value={stdinText}
-            onChange={(e) => setStdinText(e.target.value)}
-            placeholder="Optional stdin input..."
-            aria-label="Program standard input"
-            className="w-full resize-y bg-transparent font-mono text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
-          />
-        </div>
-      ) : null}
-
-      <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed text-[var(--ink-primary)] whitespace-pre [tab-size:4]">
-        <code>{code}</code>
+      <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed whitespace-pre [tab-size:4]">
+        <code>
+          {tokens.map((tok, i) => (
+            <span key={i} className={TOKEN_COLOR_CLASS[tok.kind]}>
+              {tok.text}
+            </span>
+          ))}
+        </code>
       </pre>
 
-      {result ? (
-        <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-3 py-1 font-mono text-[10px]">
-            <div className="flex min-w-0 items-center gap-2">
-              <span
-                className={
-                  hasError
-                    ? 'text-[var(--accent-terracotta)]'
-                    : 'text-[var(--accent-sage)]'
-                }
-              >
-                {result.compileError
-                  ? 'Compile Error'
-                  : result.error
-                    ? 'Error'
-                    : `Exit ${result.exitCode ?? 0}`}
-              </span>
-              {result.runtime ? (
-                <span className="truncate text-[var(--ink-muted)]">
-                  {result.runtime}
-                </span>
-              ) : null}
-              {result.durationMs !== undefined ? (
-                <span className="shrink-0 text-[var(--ink-muted)]">
-                  {result.durationMs}ms
-                </span>
-              ) : null}
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setResult(null);
-                setSandboxRunId(null);
-              }}
-              aria-label="Clear output"
-              className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-            >
-              <X className="h-3 w-3 stroke-[1.5]" />
-            </button>
-          </div>
-
-          {result.htmlPreview ? (
-            <iframe
-              key={sandboxRunId ?? 'web-preview'}
-              sandbox="allow-scripts"
-              srcDoc={result.htmlPreview}
-              title="Code live preview"
-              className={`w-full border-0 bg-[#F6F2E9] ${
-                langLower === 'js' || langLower === 'javascript'
-                  ? 'hidden'
-                  : 'h-48'
-              }`}
-            />
-          ) : null}
-
-          <div className="max-h-56 overflow-y-auto p-3 font-mono text-xs leading-relaxed">
-            {result.error ? (
-              <pre className="whitespace-pre-wrap text-[var(--accent-terracotta)]">
-                {result.error}
-              </pre>
-            ) : null}
-            {result.compileError ? (
-              <pre className="whitespace-pre-wrap text-[var(--accent-terracotta)]">
-                {result.compileError}
-              </pre>
-            ) : null}
-            {result.stdout ? (
-              <pre className="whitespace-pre-wrap text-[var(--ink-primary)]">
-                {result.stdout}
-              </pre>
-            ) : null}
-            {result.stderr ? (
-              <pre className="mt-1 whitespace-pre-wrap text-[var(--accent-terracotta)]">
-                {result.stderr}
-              </pre>
-            ) : null}
-            {!result.error &&
-            !result.compileError &&
-            !result.stdout &&
-            !result.stderr &&
-            (!result.htmlPreview ||
-              langLower === 'js' ||
-              langLower === 'javascript') ? (
-              <span className="text-[var(--ink-muted)]">(no output)</span>
-            ) : null}
-          </div>
-        </div>
+      {inlinePreviewDoc && isJs ? (
+        <iframe
+          key={sandboxRunId ?? 'js-sandbox'}
+          sandbox="allow-scripts"
+          srcDoc={inlinePreviewDoc}
+          title="JS Sandbox"
+          className="hidden"
+        />
+      ) : inlinePreviewDoc ? (
+        <iframe
+          sandbox="allow-scripts"
+          srcDoc={inlinePreviewDoc}
+          title="HTML Preview"
+          className="h-48 w-full border-t border-[var(--border-hairline)] bg-[#F6F2E9]"
+        />
       ) : null}
     </div>
   );
 }
 
-export function NoteBodyPreview({ body }: { body: string }) {
+export function NoteBodyPreview({
+  body,
+  stdinText = '',
+  onTerminalStart,
+  onTerminalResult,
+  onOpenHtmlPreview,
+}: {
+  body: string;
+  stdinText?: string;
+  onTerminalStart?: () => void;
+  onTerminalResult?: (res: TerminalOutputPayload) => void;
+  onOpenHtmlPreview?: (preview: HtmlPreviewPayload) => void;
+}) {
   const segments = parseBodySegments(body);
 
   if (segments.length === 0) {
@@ -390,6 +332,10 @@ export function NoteBodyPreview({ body }: { body: string }) {
             key={`code-${index}`}
             language={segment.language}
             code={segment.code}
+            stdinText={stdinText}
+            onTerminalStart={onTerminalStart}
+            onTerminalResult={onTerminalResult}
+            onOpenHtmlPreview={onOpenHtmlPreview}
           />
         ) : (
           <div

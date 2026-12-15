@@ -770,10 +770,10 @@ export default function HomePage() {
       {/* Smoothly collapsible top utility bar */}
       <header
         aria-hidden={!settings.showTopBar}
-        className={`flex shrink-0 items-center justify-between gap-3 overflow-hidden bg-[var(--bg-canvas)] px-4 transition-[height,opacity] duration-200 ease-out md:px-5 ${
+        className={`relative z-30 flex shrink-0 items-center justify-between gap-3 bg-[var(--bg-canvas)] px-4 transition-[height,opacity] duration-200 ease-out md:px-5 ${
           settings.showTopBar
-            ? 'h-13 border-b border-[var(--border-hairline)] opacity-100'
-            : 'pointer-events-none h-0 border-b-0 opacity-0'
+            ? 'h-13 overflow-visible border-b border-[var(--border-hairline)] opacity-100'
+            : 'pointer-events-none h-0 overflow-hidden border-b-0 opacity-0'
         }`}
       >
         <div className="flex min-w-0 items-center gap-2">
@@ -845,7 +845,7 @@ export default function HomePage() {
             </button>
 
             {syncPanelOpen && user ? (
-              <div className="absolute top-10 left-0 z-50 w-72 border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 font-mono text-[11px]">
+              <div className="fixed top-14 left-3 right-3 z-50 border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 font-mono text-[11px] sm:right-auto sm:w-80 md:absolute md:top-10 md:left-0">
                 <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2">
                   <span className="truncate font-semibold text-[var(--ink-primary)]">
                     {user.email ?? user.id.slice(0, 8)}

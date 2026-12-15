@@ -1,0 +1,249 @@
+-- Personal OS — Canonical PostgreSQL Schema (Supabase)
+-- Unified single-user schema for tasks, quick captures, structured notes, checklists, and folders.
+
+create extension if not exists pgcrypto;
+
+-- Preserve client-supplied UTC updated_at for offline last-write-wins sync;
+-- auto-update in UTC when updated_at was not explicitly bumped.
+create or replace function public.handle_items_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.updated_at is not distinct from old.updated_at then
+    new.updated_at := timezone('utc', now());
+  end if;
+  return new;
+end;
+$$;
+
+-- Hierarchical folders table (supports nested trees for Notes and Checklists)
+create table if not exists public.folders (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  parent_id uuid references public.folders(id) on delete cascade,
+  section text not null default 'notes' check (section in ('notes', 'checklists')),
+  name text not null,
+  created_at timestamptz not null default timezone('utc', now()),
+  updated_at timestamptz not null default timezone('utc', now()),
+  deleted_at timestamptz
+);
+
+comment on table public.folders is 'Hierarchical folders/subfolders for Notes and Checklists.';
+
+drop trigger if exists trg_folders_updated_at on public.folders;
+create trigger trg_folders_updated_at
+  before update on public.folders
+  for each row
+  execute function public.handle_items_updated_at();
+
+create index if not exists idx_folders_user_section_active
+  on public.folders (user_id, section, name asc)
+  where deleted_at is null;
+
+create index if not exists idx_folders_user_delta_sync
+  on public.folders (user_id, updated_at desc);
+
+alter table public.folders enable row level security;
+alter table public.folders force row level security;
+
+drop policy if exists "folders_select_own" on public.folders;
+create policy "folders_select_own"
+  on public.folders
+  for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "folders_insert_own" on public.folders;
+create policy "folders_insert_own"
+  on public.folders
+  for insert
+  to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "folders_update_own" on public.folders;
+create policy "folders_update_own"
+  on public.folders
+  for update
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "folders_delete_own" on public.folders;
+create policy "folders_delete_own"
+  on public.folders
+  for delete
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+-- Unified items table
+create table if not exists public.items (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  type text not null check (type in ('quick', 'note', 'task', 'shopping')),
+  title text not null default '',
+  body text not null default '',
+  is_completed boolean not null default false,
+  priority smallint not null default 0 check (priority between 0 and 3),
+  folder text,
+  folder_id uuid references public.folders(id) on delete set null,
+  tags text[] not null default '{}',
+  attachments jsonb not null default '[]'::jsonb,
+  due_at timestamptz,
+  sync_to_gcal boolean not null default false,
+  gcal_event_id text,
+  created_at timestamptz not null default timezone('utc', now()),
+  updated_at timestamptz not null default timezone('utc', now()),
+  deleted_at timestamptz
+);
+
+-- Safe migration if public.items already existed before Slice 2/3
+alter table public.items
+  add column if not exists folder_id uuid references public.folders(id) on delete set null;
+
+alter table public.items
+  add column if not exists attachments jsonb not null default '[]'::jsonb;
+
+comment on table public.items is 'Unified personal productivity items: quick captures, structured notes, tasks, and checklists.';
+
+drop trigger if exists trg_items_updated_at on public.items;
+create trigger trg_items_updated_at
+  before update on public.items
+  for each row
+  execute function public.handle_items_updated_at();
+
+-- Indexes for fast active views, delta sync, agenda queries, tags, folders, and GCal deduplication
+create index if not exists idx_items_user_type_active
+  on public.items (user_id, type, updated_at desc)
+  where deleted_at is null;
+
+create index if not exists idx_items_user_folder_id
+  on public.items (user_id, folder_id, updated_at desc)
+  where deleted_at is null;
+
+create index if not exists idx_items_user_delta_sync
+  on public.items (user_id, updated_at desc);
+
+create index if not exists idx_items_user_due_at
+  on public.items (user_id, due_at asc)
+  where deleted_at is null and due_at is not null;
+
+create unique index if not exists idx_items_user_gcal_event_unique
+  on public.items (user_id, gcal_event_id)
+  where gcal_event_id is not null and deleted_at is null;
+
+create index if not exists idx_items_tags_gin
+  on public.items using gin (tags);
+
+-- Single-user Row-Level Security (RLS)
+alter table public.items enable row level security;
+alter table public.items force row level security;
+
+drop policy if exists "items_select_own" on public.items;
+create policy "items_select_own"
+  on public.items
+  for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "items_insert_own" on public.items;
+create policy "items_insert_own"
+  on public.items
+  for insert
+  to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "items_update_own" on public.items;
+create policy "items_update_own"
+  on public.items
+  for update
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "items_delete_own" on public.items;
+create policy "items_delete_own"
+  on public.items
+  for delete
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+-- Table grants for authenticated Supabase users
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table public.items, public.folders to authenticated;
+
+-- Private Storage bucket & single-user RLS for Cmd+V note attachments
+insert into storage.buckets (id, name, public)
+values ('note-attachments', 'note-attachments', false)
+on conflict (id) do nothing;
+
+drop policy if exists "note_attachments_select_own" on storage.objects;
+create policy "note_attachments_select_own"
+  on storage.objects
+  for select
+  to authenticated
+  using (
+    bucket_id = 'note-attachments'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+
+drop policy if exists "note_attachments_insert_own" on storage.objects;
+create policy "note_attachments_insert_own"
+  on storage.objects
+  for insert
+  to authenticated
+  with check (
+    bucket_id = 'note-attachments'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+
+drop policy if exists "note_attachments_update_own" on storage.objects;
+create policy "note_attachments_update_own"
+  on storage.objects
+  for update
+  to authenticated
+  using (
+    bucket_id = 'note-attachments'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  )
+  with check (
+    bucket_id = 'note-attachments'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+
+drop policy if exists "note_attachments_delete_own" on storage.objects;
+create policy "note_attachments_delete_own"
+  on storage.objects
+  for delete
+  to authenticated
+  using (
+    bucket_id = 'note-attachments'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+  );
+
+-- Enable Supabase Realtime replication when running inside Supabase
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    if not exists (
+      select 1
+      from pg_publication_tables
+      where pubname = 'supabase_realtime'
+        and schemaname = 'public'
+        and tablename = 'items'
+    ) then
+      execute 'alter publication supabase_realtime add table public.items';
+    end if;
+
+    if not exists (
+      select 1
+      from pg_publication_tables
+      where pubname = 'supabase_realtime'
+        and schemaname = 'public'
+        and tablename = 'folders'
+    ) then
+      execute 'alter publication supabase_realtime add table public.folders';
+    end if;
+  end if;
+end
+$$;

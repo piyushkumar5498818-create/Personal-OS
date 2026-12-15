@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #1B1815;
+  --bg-surface: #24201C;
+  --border-hairline: #332E29;
+  --ink-primary: #F2EFE9;
+  --ink-muted: #9E978E;
+  --accent-sage: #5C6E4E;
+  --accent-peach: #E8A87C;
+  --accent-gold: #B8842A;
+  --accent-terracotta: #C1633C;
+  --on-accent: #F2EFE9;
+
+  /* Spacious defaults to prevent visual clutter */
+  --space-panel: 1.25rem;
+  --space-gap: 1rem;
+  --row-px: 1rem;
+  --row-py: 0.875rem;
+}
+
+:root[data-theme="paper"] {
+  --bg-canvas: #F6F2E9;
+  --bg-surface: #EFEAE0;
+  --border-hairline: #DCD5C7;
+  --ink-primary: #1B1815;
+  --ink-muted: #6E685F;
+  --accent-sage: #5C6E4E;
+  --accent-peach: #B36B3F;
+  --accent-gold: #B8842A;
+  --accent-terracotta: #C1633C;
+  --on-accent: #F6F2E9;
+}
+
+:root[data-theme="aura"] {
+  --bg-canvas: #15141B;
+  --bg-surface: #1C1B24;
+  --border-hairline: #2C2938;
+  --ink-primary: #EDECEE;
+  --ink-muted: #8E8AA0;
+  --accent-sage: #52D6A4;
+  --accent-peach: #FFCA85;
+  --accent-gold: #E6B450;
+  --accent-terracotta: #FF6767;
+  --on-accent: #15141B;
+}
+
+:root[data-theme="jellyfish"] {
+  --bg-canvas: #131820;
+  --bg-surface: #1B222D;
+  --border-hairline: #283242;
+  --ink-primary: #E6EDF3;
+  --ink-muted: #8B97A8;
+  --accent-sage: #48C9B0;
+  --accent-peach: #F2A679;
+  --accent-gold: #E5B567;
+  --accent-terracotta: #E06C75;
+  --on-accent: #131820;
+}
+
+:root[data-density="compact"] {
+  --space-panel: 0.625rem;
+  --space-gap: 0.5rem;
+  --row-px: 0.75rem;
+  --row-py: 0.5rem;
+}
+
+:root[data-density="comfortable"] {
+  --space-panel: 1rem;
+  --space-gap: 0.75rem;
+  --row-px: 0.875rem;
+  --row-py: 0.75rem;
+}
+
+:root[data-density="spacious"] {
+  --space-panel: 1.25rem;
+  --space-gap: 1rem;
+  --row-px: 1rem;
+  --row-py: 0.875rem;
+}
+
+:root[data-text-scale="large"] {
+  font-size: 17px;
+}
+
+:root[data-reduced-motion="true"] *,
+:root[data-reduced-motion="true"] *::before,
+:root[data-reduced-motion="true"] *::after {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+}
+
+@theme inline {
+  --font-serif: var(--font-fraunces), Georgia, serif;
+  --font-sans: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  * {
+    box-shadow: none !important;
+  }
+}

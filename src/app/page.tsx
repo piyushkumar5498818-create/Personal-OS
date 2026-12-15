@@ -1,0 +1,1291 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Calendar,
+  Cloud,
+  CloudOff,
+  Command,
+  FileText,
+  ListChecks,
+  LogIn,
+  LogOut,
+  Palette,
+  PanelLeft,
+  PanelRight,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  X,
+  Zap,
+} from 'lucide-react';
+import { AccessibilityModal } from '@/components/accessibility-modal';
+import { AgendaView } from '@/components/agenda-view';
+import { AuthModal } from '@/components/auth-modal';
+import { CommandPalette } from '@/components/command-palette';
+import { ItemRow } from '@/components/item-row';
+import { LeftNavRail } from '@/components/left-nav-rail';
+import {
+  NotesWorkspace,
+  type NotesImportSummary,
+} from '@/components/notes-workspace';
+import { QuickCaptureBar } from '@/components/quick-capture-bar';
+import { ResizeHandle } from '@/components/resize-handle';
+import { TasksWorkspace } from '@/components/tasks-workspace';
+import {
+  buildOptimisticFolder,
+  buildOptimisticItem,
+  listActiveFolders,
+  listActiveItems,
+  listCachedCalendarEvents,
+  parseCaptureInput,
+  persistFolder,
+  persistFoldersAndItemsBulk,
+  persistItem,
+  restoreLocalItem,
+  softDeleteLocalFolderTree,
+  softDeleteLocalItem,
+  updateLocalFolder,
+  updateLocalItem,
+} from '@/lib/db/indexeddb';
+import { useLocalFirstSync } from '@/lib/db/use-local-first-sync';
+import {
+  fetchRemoteCalendarEvents,
+  syncTaskWithGoogleCalendar,
+} from '@/lib/gcal/client';
+import {
+  NAV_SECTIONS,
+  defaultCaptureModeForSection,
+  fromDatetimeLocalValue,
+  getLocalDayBounds,
+  type NavSection,
+} from '@/lib/items/constants';
+import { buildNotesImportFromFiles } from '@/lib/items/import-folder';
+import {
+  THEME_OPTIONS,
+  useWorkspaceSettings,
+} from '@/lib/settings/use-workspace-settings';
+import type {
+  CalendarEvent,
+  Folder,
+  FolderSection,
+  Item,
+  ItemType,
+} from '@/lib/types/item';
+
+interface UndoState {
+  item: Item;
+  timerId: number;
+}
+
+function MobileNavIcon({ section }: { section: NavSection }) {
+  const cls = 'h-4 w-4 stroke-[1.5]';
+  switch (section) {
+    case 'tasks':
+      return <ListChecks className={cls} />;
+    case 'quick':
+      return <Zap className={cls} />;
+    case 'notes':
+      return <FileText className={cls} />;
+    case 'agenda':
+      return <Calendar className={cls} />;
+  }
+}
+
+export default function HomePage() {
+  const { settings, updateSettings, cycleTheme, resetLayout } =
+    useWorkspaceSettings();
+
+  const [items, setItems] = useState<Item[]>([]);
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
+  const [gcalConnected, setGcalConnected] = useState(false);
+  const [gcalLoading, setGcalLoading] = useState(false);
+
+  const [hydrated, setHydrated] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [activeSection, setActiveSection] = useState<NavSection>('tasks');
+
+  const [captureText, setCaptureText] = useState('');
+  const [captureMode, setCaptureMode] = useState<ItemType>('quick');
+  const [captureDueAt, setCaptureDueAt] = useState('');
+  const [captureSyncGcal, setCaptureSyncGcal] = useState(false);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [accessibilityOpen, setAccessibilityOpen] = useState(false);
+  const [draggingLeft, setDraggingLeft] = useState(false);
+  const [draggingRight, setDraggingRight] = useState(false);
+  const [undoState, setUndoState] = useState<UndoState | null>(null);
+
+  const captureInputRef = useRef<HTMLTextAreaElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const notePushTimerRef = useRef<number | null>(null);
+
+  const handleDataHydrated = useCallback(
+    (loadedItems: Item[], loadedFolders: Folder[]) => {
+      setItems(loadedItems);
+      setFolders(loadedFolders);
+      setHydrated(true);
+    },
+    []
+  );
+
+  const { user, authReady, syncState, triggerPush, syncNow, signOut } =
+    useLocalFirstSync(handleDataHydrated);
+
+  const refreshCalendar = useCallback(async () => {
+    if (!user?.id) {
+      setGcalConnected(false);
+      setCalendarEvents([]);
+      return;
+    }
+
+    setGcalLoading(true);
+    try {
+      const result = await fetchRemoteCalendarEvents();
+      if (result.events !== null) {
+        setCalendarEvents(result.events);
+        setGcalConnected(result.connected);
+      } else {
+        setGcalConnected(false);
+      }
+    } finally {
+      setGcalLoading(false);
+    }
+  }, [user?.id]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 60_000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      listActiveItems(),
+      listActiveFolders(),
+      listCachedCalendarEvents(),
+    ]).then(([loadedItems, loadedFolders, cachedEvents]) => {
+      if (!active) return;
+      setItems(loadedItems);
+      setFolders(loadedFolders);
+      setCalendarEvents(cachedEvents);
+      setHydrated(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const timer = window.setTimeout(() => {
+      void refreshCalendar();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [user?.id, refreshCalendar]);
+
+  const handleSelectSection = useCallback((section: NavSection) => {
+    setActiveSection(section);
+    setCaptureMode(defaultCaptureModeForSection(section));
+  }, []);
+
+  const focusCapture = useCallback((mode: ItemType) => {
+    if (mode === 'note') {
+      setActiveSection('notes');
+      return;
+    }
+    if (mode === 'shopping' || mode === 'task') {
+      setActiveSection('tasks');
+      return;
+    }
+    setActiveSection('quick');
+    setCaptureMode('quick');
+    requestAnimationFrame(() => {
+      captureInputRef.current?.focus();
+    });
+  }, []);
+
+  useEffect(() => {
+    function isTypingTarget(target: EventTarget | null): boolean {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        target.isContentEditable
+      );
+    }
+
+    function handleKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        updateSettings({ showLeftRail: !settings.showLeftRail });
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        updateSettings({ showRightRail: !settings.showRightRail });
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key === ',') {
+        e.preventDefault();
+        setAccessibilityOpen((prev) => !prev);
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (accessibilityOpen) {
+          e.preventDefault();
+          setAccessibilityOpen(false);
+          return;
+        }
+        if (authModalOpen) {
+          e.preventDefault();
+          setAuthModalOpen(false);
+          return;
+        }
+        if (paletteOpen) {
+          e.preventDefault();
+          setPaletteOpen(false);
+          return;
+        }
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+          return;
+        }
+      }
+
+      if (
+        paletteOpen ||
+        authModalOpen ||
+        accessibilityOpen ||
+        isTypingTarget(e.target) ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey
+      ) {
+        return;
+      }
+
+      const key = e.key.toLowerCase();
+      if (key === 'n') {
+        e.preventDefault();
+        focusCapture('quick');
+      } else if (key === 't') {
+        e.preventDefault();
+        setActiveSection('tasks');
+      } else if (key === 'c') {
+        e.preventDefault();
+        setActiveSection((prev) => (prev === 'agenda' ? 'tasks' : 'agenda'));
+      } else if (e.key === '/') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    paletteOpen,
+    authModalOpen,
+    accessibilityOpen,
+    focusCapture,
+    settings.showLeftRail,
+    settings.showRightRail,
+    updateSettings,
+  ]);
+
+  function syncTaskInBackground(item: Item) {
+    if (!user?.id) return;
+    void syncTaskWithGoogleCalendar(item).then(async (res) => {
+      if (!res.connected) return;
+      const [latestItems, latestEvents] = await Promise.all([
+        listActiveItems(user.id),
+        listCachedCalendarEvents(),
+      ]);
+      setItems(latestItems);
+      setCalendarEvents(latestEvents);
+      if (res.gcalEventId !== item.gcal_event_id) {
+        triggerPush();
+      }
+    });
+  }
+
+  function handleCreateQuickItem() {
+    const parsed = parseCaptureInput(captureText, captureMode);
+    if (!parsed.title && !parsed.body) return;
+
+    const dueIso =
+      parsed.type === 'task' ? fromDatetimeLocalValue(captureDueAt) : null;
+    const shouldSyncCal = Boolean(
+      parsed.type === 'task' && dueIso && captureSyncGcal
+    );
+
+    const nextItem = buildOptimisticItem({
+      type: parsed.type,
+      title: parsed.title || parsed.body,
+      body: parsed.title ? parsed.body : '',
+      due_at: dueIso,
+      sync_to_gcal: shouldSyncCal,
+      user_id: user?.id ?? null,
+    });
+
+    setItems((prev) => [nextItem, ...prev]);
+    setCaptureText('');
+    setCaptureDueAt('');
+    setCaptureSyncGcal(false);
+
+    void persistItem(nextItem).then(() => {
+      triggerPush();
+      if (nextItem.sync_to_gcal && nextItem.due_at) {
+        syncTaskInBackground(nextItem);
+      }
+    });
+  }
+
+  function handleCreateTask(input: {
+    title: string;
+    folderId: string | null;
+    dueAt: string | null;
+    syncToGcal: boolean;
+  }) {
+    const nextTask = buildOptimisticItem({
+      type: 'task',
+      title: input.title,
+      body: '',
+      folder_id: input.folderId,
+      due_at: input.dueAt,
+      sync_to_gcal: input.syncToGcal,
+      user_id: user?.id ?? null,
+    });
+
+    setItems((prev) => [nextTask, ...prev]);
+    void persistItem(nextTask).then(() => {
+      triggerPush();
+      if (nextTask.sync_to_gcal && nextTask.due_at) {
+        syncTaskInBackground(nextTask);
+      }
+    });
+  }
+
+  function handleCreateNote(folderId: string | null): Item {
+    const nextNote = buildOptimisticItem({
+      type: 'note',
+      title: '',
+      body: '',
+      folder_id: folderId,
+      user_id: user?.id ?? null,
+    });
+
+    setItems((prev) => [nextNote, ...prev]);
+    void persistItem(nextNote).then(() => {
+      triggerPush();
+    });
+    return nextNote;
+  }
+
+  function handleCreateFolder(
+    section: FolderSection,
+    name: string,
+    parentId: string | null
+  ) {
+    const nextFolder = buildOptimisticFolder({
+      name,
+      section,
+      parent_id: parentId,
+      user_id: user?.id ?? null,
+    });
+
+    setFolders((prev) =>
+      [...prev, nextFolder].sort((a, b) => a.name.localeCompare(b.name))
+    );
+    void persistFolder(nextFolder).then(() => {
+      triggerPush();
+    });
+  }
+
+  function handleRenameFolder(folderId: string, newName: string) {
+    const now = new Date().toISOString();
+    setFolders((prev) =>
+      prev
+        .map((f) =>
+          f.id === folderId
+            ? {
+                ...f,
+                name: newName.trim(),
+                updated_at: now,
+                sync_status: 'pending' as const,
+              }
+            : f
+        )
+        .sort((a, b) => a.name.localeCompare(b.name))
+    );
+
+    void updateLocalFolder(folderId, { name: newName }).then(() => {
+      triggerPush();
+    });
+  }
+
+  function handleDeleteFolder(folderId: string) {
+    void softDeleteLocalFolderTree(folderId).then(async () => {
+      const [latestItems, latestFolders] = await Promise.all([
+        listActiveItems(user?.id ?? null),
+        listActiveFolders(user?.id ?? null),
+      ]);
+      setItems(latestItems);
+      setFolders(latestFolders);
+      triggerPush();
+    });
+  }
+
+  async function handleImportNotesDirectory(
+    files: FileList,
+    targetParentId: string | null
+  ): Promise<NotesImportSummary> {
+    const result = await buildNotesImportFromFiles(files, {
+      targetParentId,
+      existingFolders: folders,
+      userId: user?.id ?? null,
+    });
+
+    await persistFoldersAndItemsBulk(result.newFolders, result.newNotes);
+
+    if (result.newFolders.length > 0) {
+      setFolders((prev) =>
+        [...prev, ...result.newFolders].sort((a, b) =>
+          a.name.localeCompare(b.name)
+        )
+      );
+    }
+    if (result.newNotes.length > 0) {
+      setItems((prev) => [...result.newNotes, ...prev]);
+    }
+    if (result.newFolders.length > 0 || result.newNotes.length > 0) {
+      triggerPush();
+    }
+
+    const importedRoot = result.rootFolderName
+      ? result.newFolders.find(
+          (f) =>
+            f.parent_id === targetParentId &&
+            f.name === result.rootFolderName
+        ) ??
+        folders.find(
+          (f) =>
+            f.section === 'notes' &&
+            f.parent_id === targetParentId &&
+            f.name === result.rootFolderName
+        ) ??
+        null
+      : result.newFolders[0] ?? null;
+
+    return {
+      folderCount: result.newFolders.length,
+      noteCount: result.newNotes.length,
+      skippedCount: result.skippedCount,
+      rootFolderId: importedRoot?.id ?? null,
+    };
+  }
+
+  function handleToggleComplete(target: Item) {
+    const nextCompleted = !target.is_completed;
+    const now = new Date().toISOString();
+
+    setItems((prev) =>
+      prev.map((item) =>
+        item.id === target.id
+          ? {
+              ...item,
+              is_completed: nextCompleted,
+              updated_at: now,
+              sync_status: 'pending',
+            }
+          : item
+      )
+    );
+
+    void updateLocalItem(target.id, { is_completed: nextCompleted }).then(() => {
+      triggerPush();
+    });
+  }
+
+  function handleUpdateItem(
+    id: string,
+    patch: Partial<
+      Pick<
+        Item,
+        | 'type'
+        | 'title'
+        | 'body'
+        | 'folder_id'
+        | 'attachments'
+        | 'due_at'
+        | 'sync_to_gcal'
+      >
+    >
+  ) {
+    const existing = items.find((entry) => entry.id === id);
+    const now = new Date().toISOString();
+
+    const normalizedPatch = { ...patch };
+    if (
+      normalizedPatch.due_at === null ||
+      (normalizedPatch.type && normalizedPatch.type !== 'task')
+    ) {
+      normalizedPatch.sync_to_gcal = false;
+    }
+
+    let optimisticUpdated: Item | null = null;
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        optimisticUpdated = {
+          ...item,
+          ...normalizedPatch,
+          updated_at: now,
+          sync_status: 'pending',
+        };
+        return optimisticUpdated;
+      })
+    );
+
+    const isLiveNoteTyping =
+      existing?.type === 'note' &&
+      (patch.title !== undefined || patch.body !== undefined) &&
+      patch.folder_id === undefined &&
+      patch.attachments === undefined;
+
+    void updateLocalItem(id, normalizedPatch).then((saved) => {
+      if (isLiveNoteTyping) {
+        if (notePushTimerRef.current) {
+          window.clearTimeout(notePushTimerRef.current);
+        }
+        notePushTimerRef.current = window.setTimeout(() => {
+          triggerPush();
+        }, 500);
+      } else {
+        triggerPush();
+      }
+
+      const target = saved ?? optimisticUpdated ?? existing;
+      if (
+        target &&
+        (target.sync_to_gcal || Boolean(existing?.gcal_event_id))
+      ) {
+        syncTaskInBackground(target);
+      }
+    });
+  }
+
+  function handleClearCompleted(completedIds: string[]) {
+    if (completedIds.length === 0) return;
+    const idSet = new Set(completedIds);
+    const targets = items.filter((item) => idSet.has(item.id));
+    setItems((prev) => prev.filter((item) => !idSet.has(item.id)));
+
+    void Promise.all(
+      targets.map(async (target) => {
+        const deleted = await softDeleteLocalItem(target.id);
+        if (deleted?.gcal_event_id) {
+          syncTaskInBackground(deleted);
+        }
+      })
+    ).then(() => {
+      triggerPush();
+    });
+  }
+
+  function handleSoftDelete(target: Item) {
+    if (undoState) {
+      window.clearTimeout(undoState.timerId);
+    }
+
+    setItems((prev) => prev.filter((item) => item.id !== target.id));
+    void softDeleteLocalItem(target.id).then((deleted) => {
+      triggerPush();
+      if (deleted?.gcal_event_id) {
+        syncTaskInBackground(deleted);
+      }
+    });
+
+    const timerId = window.setTimeout(() => {
+      setUndoState(null);
+    }, 5000);
+
+    setUndoState({ item: target, timerId });
+  }
+
+  function handleUndoDelete() {
+    if (!undoState) return;
+    window.clearTimeout(undoState.timerId);
+    const target = undoState.item;
+    setUndoState(null);
+
+    const restored: Item = {
+      ...target,
+      deleted_at: null,
+      gcal_event_id: null,
+      updated_at: new Date().toISOString(),
+      sync_status: 'pending',
+    };
+
+    setItems((prev) => [restored, ...prev]);
+    void restoreLocalItem(target.id).then(async () => {
+      if (target.gcal_event_id) {
+        await updateLocalItem(target.id, { gcal_event_id: null });
+      }
+      triggerPush();
+      if (restored.type === 'task' && restored.sync_to_gcal && restored.due_at) {
+        syncTaskInBackground(restored);
+      }
+    });
+  }
+
+  const sectionCounts = useMemo(() => {
+    const { startMs, endMs, dayKey } = getLocalDayBounds();
+    const linkedIds = new Set(
+      items
+        .map((item) => item.gcal_event_id)
+        .filter((id): id is string => Boolean(id))
+    );
+
+    let agendaCount = 0;
+    for (const event of calendarEvents) {
+      if (linkedIds.has(event.id)) continue;
+      if (event.is_all_day) {
+        if (event.start_at <= dayKey && dayKey < event.end_at) {
+          agendaCount += 1;
+        }
+      } else {
+        const s = Date.parse(event.start_at);
+        const e = Date.parse(event.end_at);
+        if (
+          !Number.isNaN(s) &&
+          s <= endMs &&
+          (Number.isNaN(e) ? s : e) >= startMs
+        ) {
+          agendaCount += 1;
+        }
+      }
+    }
+
+    let taskCount = 0;
+    let quickCount = 0;
+    let noteCount = 0;
+
+    for (const item of items) {
+      if (item.type === 'task' || item.type === 'shopping') {
+        taskCount += 1;
+        if (item.type === 'task' && item.due_at) {
+          const dueMs = Date.parse(item.due_at);
+          if (!Number.isNaN(dueMs) && dueMs >= startMs && dueMs <= endMs) {
+            agendaCount += 1;
+          }
+        }
+      } else if (item.type === 'quick') {
+        quickCount += 1;
+      } else if (item.type === 'note') {
+        noteCount += 1;
+      }
+    }
+
+    return {
+      tasks: taskCount,
+      quick: quickCount,
+      notes: noteCount,
+      agenda: agendaCount,
+    } satisfies Record<NavSection, number>;
+  }, [items, calendarEvents]);
+
+  const tasksList = useMemo(
+    () =>
+      items.filter(
+        (item) => item.type === 'task' || item.type === 'shopping'
+      ),
+    [items]
+  );
+  const notesList = useMemo(
+    () => items.filter((item) => item.type === 'note'),
+    [items]
+  );
+  const quickList = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return items
+      .filter((item) => {
+        if (item.type !== 'quick') return false;
+        if (!q) return true;
+        return (
+          item.title.toLowerCase().includes(q) ||
+          item.body.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+  }, [items, searchQuery]);
+
+  const syncLabel =
+    syncState === 'synced'
+      ? 'Synced'
+      : syncState === 'syncing'
+        ? 'Syncing'
+        : 'Offline';
+
+  const currentThemeLabel =
+    THEME_OPTIONS.find((t) => t.id === settings.theme)?.label ?? 'Evening';
+
+  return (
+    <div className="flex h-dvh w-full flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+      {/* Smoothly collapsible top utility bar */}
+      <header
+        aria-hidden={!settings.showTopBar}
+        className={`flex shrink-0 items-center justify-between gap-3 overflow-hidden bg-[var(--bg-canvas)] px-4 transition-[height,opacity] duration-200 ease-out md:px-5 ${
+          settings.showTopBar
+            ? 'h-13 border-b border-[var(--border-hairline)] opacity-100'
+            : 'pointer-events-none h-0 border-b-0 opacity-0'
+        }`}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            tabIndex={settings.showTopBar ? 0 : -1}
+            onClick={() =>
+              updateSettings({ showLeftRail: !settings.showLeftRail })
+            }
+            aria-label={
+              settings.showLeftRail
+                ? 'Hide left navigation rail'
+                : 'Show left navigation rail'
+            }
+            title="Toggle left sidebar (Cmd+B)"
+            className={`hidden h-8 w-8 items-center justify-center border transition-colors md:inline-flex ${
+              settings.showLeftRail
+                ? 'border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]'
+                : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--accent-sage)]'
+            }`}
+          >
+            <PanelLeft className="h-4 w-4 stroke-[1.5]" />
+          </button>
+
+          <span className="font-serif text-base font-medium tracking-tight text-[var(--ink-primary)] md:hidden">
+            Personal OS
+          </span>
+
+          <button
+            type="button"
+            tabIndex={settings.showTopBar ? 0 : -1}
+            onClick={() => {
+              if (user) {
+                syncNow();
+              } else {
+                setAuthModalOpen(true);
+              }
+            }}
+            title={
+              user
+                ? `Signed in as ${user.email ?? 'user'}. Click to sync now.`
+                : 'Sign in to enable Supabase cloud sync'
+            }
+            className="inline-flex h-8 items-center gap-1.5 border border-transparent px-2.5 font-mono text-[11px] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+          >
+            {syncState === 'synced' ? (
+              <Cloud className="h-4 w-4 stroke-[1.5] text-[var(--accent-sage)]" />
+            ) : syncState === 'syncing' ? (
+              <RefreshCw className="h-4 w-4 animate-spin stroke-[1.5] text-[var(--accent-gold)]" />
+            ) : (
+              <CloudOff className="h-4 w-4 stroke-[1.5] text-[var(--ink-muted)]" />
+            )}
+            <span
+              className={
+                syncState === 'synced'
+                  ? 'text-[var(--accent-sage)]'
+                  : syncState === 'syncing'
+                    ? 'text-[var(--accent-gold)]'
+                    : 'text-[var(--ink-muted)]'
+              }
+            >
+              {syncLabel}
+            </span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <div className="relative flex items-center">
+            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 stroke-[1.5] text-[var(--ink-muted)]" />
+            <input
+              ref={searchInputRef}
+              tabIndex={settings.showTopBar ? 0 : -1}
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search (/)"
+              aria-label="Search items"
+              className="h-8 w-28 border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-8 pr-6 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:w-40 focus:border-[var(--accent-sage)] focus:outline-none sm:w-48 sm:focus:w-60"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-1.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              >
+                <X className="h-3.5 w-3.5 stroke-[1.5]" />
+              </button>
+            ) : null}
+          </div>
+
+          <button
+            type="button"
+            tabIndex={settings.showTopBar ? 0 : -1}
+            onClick={cycleTheme}
+            aria-label="Cycle color theme"
+            title="Cycle theme: Evening / Paper / Aura / Jellyfish"
+            className="inline-flex h-8 items-center gap-1.5 border border-transparent px-2.5 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+          >
+            <Palette className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-peach)]" />
+            <span className="hidden sm:inline">{currentThemeLabel}</span>
+          </button>
+
+          <button
+            type="button"
+            tabIndex={settings.showTopBar ? 0 : -1}
+            onClick={() => setAccessibilityOpen(true)}
+            aria-label="Open accessibility and appearance settings"
+            title="Accessibility & Layout (Cmd+,)"
+            className="inline-flex h-8 items-center gap-1.5 border border-transparent px-2.5 font-mono text-[11px] text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 stroke-[1.5]" />
+            <span className="hidden lg:inline">Layout</span>
+          </button>
+
+          <button
+            type="button"
+            tabIndex={settings.showTopBar ? 0 : -1}
+            onClick={() =>
+              updateSettings({ showRightRail: !settings.showRightRail })
+            }
+            aria-label={
+              settings.showRightRail
+                ? 'Hide right agenda rail'
+                : 'Show right agenda rail'
+            }
+            title="Toggle right Agenda rail (Cmd+J)"
+            className={`hidden h-8 w-8 items-center justify-center border transition-colors min-[1200px]:inline-flex ${
+              settings.showRightRail
+                ? 'border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]'
+                : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--accent-sage)]'
+            }`}
+          >
+            <PanelRight className="h-4 w-4 stroke-[1.5]" />
+          </button>
+
+          {authReady ? (
+            user ? (
+              <button
+                type="button"
+                tabIndex={settings.showTopBar ? 0 : -1}
+                onClick={() => void signOut()}
+                title={`Signed in as ${user.email ?? 'account'} — click to sign out`}
+                aria-label="Sign out"
+                className="inline-flex h-8 items-center gap-1.5 border border-transparent px-2.5 text-xs font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+              >
+                <LogOut className="h-4 w-4 stroke-[1.5]" />
+                <span className="hidden sm:inline">Sign out</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                tabIndex={settings.showTopBar ? 0 : -1}
+                onClick={() => setAuthModalOpen(true)}
+                className="inline-flex h-8 items-center gap-1.5 border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-2.5 text-xs font-medium text-[var(--on-accent)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+              >
+                <LogIn className="h-4 w-4 stroke-[1.5]" />
+                <span>Sign in</span>
+              </button>
+            )
+          ) : null}
+
+          <button
+            type="button"
+            tabIndex={settings.showTopBar ? 0 : -1}
+            onClick={() => setPaletteOpen(true)}
+            aria-label="Open command palette"
+            className="hidden h-8 items-center gap-1.5 border border-transparent px-2.5 font-mono text-xs text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] md:inline-flex"
+          >
+            <Command className="h-3 w-3 stroke-[1.5]" />
+            <span>K</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Subtle corner restore button when Top Bar is hidden */}
+      {!settings.showTopBar ? (
+        <div className="fixed top-2 right-3 z-30 flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => updateSettings({ showTopBar: true })}
+            className="border border-transparent bg-[var(--bg-surface)]/90 px-2.5 py-1 font-mono text-[11px] text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]"
+          >
+            Show Bar
+          </button>
+          <button
+            type="button"
+            onClick={() => setAccessibilityOpen(true)}
+            aria-label="Open settings"
+            className="border border-transparent bg-[var(--bg-surface)]/90 p-1.5 text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 stroke-[1.5]" />
+          </button>
+        </div>
+      ) : null}
+
+      {/* Edge-to-edge 1 / 2 / 3-pane body */}
+      <div className="flex min-h-0 flex-1">
+        {/* Pane 1 (Tablet & Desktop >=768px): Resizable & Smoothly Collapsible Left Nav Rail */}
+        <LeftNavRail
+          activeSection={activeSection}
+          counts={sectionCounts}
+          visible={settings.showLeftRail}
+          width={settings.leftRailWidth}
+          dragging={draggingLeft}
+          onSelectSection={handleSelectSection}
+        />
+
+        {settings.showLeftRail ? (
+          <ResizeHandle
+            label="Resize left navigation rail"
+            value={settings.leftRailWidth}
+            min={180}
+            max={360}
+            direction="grow-right"
+            onChange={(next) => updateSettings({ leftRailWidth: next })}
+            onDraggingChange={setDraggingLeft}
+          />
+        ) : null}
+
+        {/* Pane 2: Center Workspace (flex-1) */}
+        <main className="flex min-w-0 flex-1 flex-col">
+          {/* Desktop Quick Capture header (for Quick Notes); Mobile Bottom Thumb-Zone Nav */}
+          <section
+            style={{ padding: activeSection === 'quick' ? 'var(--space-panel)' : undefined }}
+            className={`order-2 shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:order-1 md:border-t-0 md:border-b ${
+              activeSection !== 'quick' ? 'md:hidden' : ''
+            }`}
+          >
+            {activeSection === 'quick' ? (
+              <>
+                <div className="mb-3 hidden items-baseline justify-between md:flex">
+                  <h1 className="font-serif text-xl font-medium tracking-tight text-[var(--ink-primary)]">
+                    Quick Notes
+                  </h1>
+                  <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                    {quickList.length} captures
+                  </span>
+                </div>
+
+                <QuickCaptureBar
+                  inputRef={captureInputRef}
+                  value={captureText}
+                  mode={captureMode}
+                  dueAt={captureDueAt}
+                  syncToGcal={captureSyncGcal}
+                  onValueChange={setCaptureText}
+                  onModeChange={setCaptureMode}
+                  onDueAtChange={setCaptureDueAt}
+                  onSyncToGcalChange={setCaptureSyncGcal}
+                  onSubmit={handleCreateQuickItem}
+                  compact
+                />
+              </>
+            ) : null}
+
+            {/* Mobile (<768px) Thumb-Zone 4-Section Navigation */}
+            <nav
+              aria-label="Mobile sections"
+              className={`grid grid-cols-4 gap-1.5 md:hidden ${
+                activeSection === 'quick' ? 'mt-2.5' : ''
+              }`}
+            >
+              {NAV_SECTIONS.map((nav) => {
+                const isActive = activeSection === nav.section;
+                return (
+                  <button
+                    key={nav.section}
+                    type="button"
+                    onClick={() => handleSelectSection(nav.section)}
+                    className={`inline-flex min-h-[44px] flex-col items-center justify-center gap-0.5 border px-1 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] ${
+                      isActive
+                        ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                        : 'border-transparent bg-[var(--bg-surface)] text-[var(--ink-muted)] hover:border-[var(--border-hairline)]'
+                    }`}
+                  >
+                    <MobileNavIcon section={nav.section} />
+                    <span>{nav.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </section>
+
+          {/* Center workspace content */}
+          <section
+            aria-label="Workspace content"
+            className="order-1 min-h-0 flex-1 overflow-hidden md:order-2"
+          >
+            {undoState ? (
+              <div className="mx-4 mt-4 flex items-center justify-between gap-3 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs md:mx-5">
+                <span className="truncate text-[var(--ink-primary)]">
+                  Deleted &ldquo;{undoState.item.title || 'item'}&rdquo;
+                </span>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleUndoDelete}
+                    className="inline-flex items-center gap-1 border border-[var(--accent-sage)] px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--accent-sage)] hover:bg-[var(--accent-sage)] hover:text-[var(--on-accent)]"
+                  >
+                    <RotateCcw className="h-3 w-3 stroke-[1.5]" />
+                    <span>Undo</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.clearTimeout(undoState.timerId);
+                      setUndoState(null);
+                    }}
+                    aria-label="Dismiss undo"
+                    className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  >
+                    <X className="h-3.5 w-3.5 stroke-[1.5]" />
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {activeSection === 'notes' ? (
+              <NotesWorkspace
+                notes={notesList}
+                userId={user?.id ?? null}
+                folders={folders}
+                searchQuery={searchQuery}
+                explorerWidth={settings.explorerWidth}
+                onExplorerWidthChange={(width) =>
+                  updateSettings({ explorerWidth: width })
+                }
+                onCreateNote={handleCreateNote}
+                onUpdateNote={handleUpdateItem}
+                onDeleteNote={handleSoftDelete}
+                onCreateFolder={(name, parentId) =>
+                  handleCreateFolder('notes', name, parentId)
+                }
+                onRenameFolder={handleRenameFolder}
+                onDeleteFolder={handleDeleteFolder}
+                onImportDirectory={handleImportNotesDirectory}
+              />
+            ) : activeSection === 'quick' ? (
+              <div
+                style={{ padding: 'var(--space-panel)' }}
+                className="h-full overflow-y-auto"
+              >
+                {!hydrated ? (
+                  <div className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-8 text-center font-mono text-xs text-[var(--ink-muted)]">
+                    Loading local IndexedDB cache...
+                  </div>
+                ) : quickList.length === 0 ? (
+                  <div className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 py-12 text-center">
+                    <p className="font-serif text-base text-[var(--ink-primary)]">
+                      {searchQuery
+                        ? 'No matching quick notes.'
+                        : 'No quick notes yet.'}
+                    </p>
+                    <p className="mt-1.5 font-mono text-xs text-[var(--ink-muted)]">
+                      Jot fast thoughts here, separate from your Academic Notes folders.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[var(--border-hairline)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
+                    {quickList.map((item) => (
+                      <ItemRow
+                        key={item.id}
+                        item={item}
+                        nowMs={nowMs}
+                        onToggleComplete={handleToggleComplete}
+                        onUpdate={handleUpdateItem}
+                        onDelete={handleSoftDelete}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : activeSection === 'agenda' ? (
+              <>
+                <div
+                  style={{ padding: 'var(--space-panel)' }}
+                  className="h-full overflow-y-auto min-[1200px]:hidden"
+                >
+                  <AgendaView
+                    items={items}
+                    nowMs={nowMs}
+                    calendarEvents={calendarEvents}
+                    gcalConnected={gcalConnected}
+                    gcalLoading={gcalLoading}
+                    isSignedIn={Boolean(user)}
+                    searchQuery={searchQuery}
+                    onRefreshCalendar={() => void refreshCalendar()}
+                    onOpenAuth={() => setAuthModalOpen(true)}
+                    onToggleComplete={handleToggleComplete}
+                    onUpdate={handleUpdateItem}
+                    onDelete={handleSoftDelete}
+                  />
+                </div>
+                <div className="hidden h-full min-[1200px]:block">
+                  <TasksWorkspace
+                    tasks={tasksList}
+                    folders={folders}
+                    nowMs={nowMs}
+                    searchQuery={searchQuery}
+                    explorerWidth={settings.explorerWidth}
+                    onExplorerWidthChange={(width) =>
+                      updateSettings({ explorerWidth: width })
+                    }
+                    onCreateTask={handleCreateTask}
+                    onToggleComplete={handleToggleComplete}
+                    onUpdateItem={handleUpdateItem}
+                    onDeleteItem={handleSoftDelete}
+                    onCreateFolder={(name, parentId) =>
+                      handleCreateFolder('checklists', name, parentId)
+                    }
+                    onRenameFolder={handleRenameFolder}
+                    onDeleteFolder={handleDeleteFolder}
+                    onClearCompleted={handleClearCompleted}
+                  />
+                </div>
+              </>
+            ) : (
+              <TasksWorkspace
+                tasks={tasksList}
+                folders={folders}
+                nowMs={nowMs}
+                searchQuery={searchQuery}
+                explorerWidth={settings.explorerWidth}
+                onExplorerWidthChange={(width) =>
+                  updateSettings({ explorerWidth: width })
+                }
+                onCreateTask={handleCreateTask}
+                onToggleComplete={handleToggleComplete}
+                onUpdateItem={handleUpdateItem}
+                onDeleteItem={handleSoftDelete}
+                onCreateFolder={(name, parentId) =>
+                  handleCreateFolder('checklists', name, parentId)
+                }
+                onRenameFolder={handleRenameFolder}
+                onDeleteFolder={handleDeleteFolder}
+                onClearCompleted={handleClearCompleted}
+              />
+            )}
+          </section>
+        </main>
+
+        {settings.showRightRail ? (
+          <ResizeHandle
+            label="Resize right agenda rail"
+            value={settings.rightRailWidth}
+            min={280}
+            max={520}
+            direction="grow-left"
+            onChange={(next) => updateSettings({ rightRailWidth: next })}
+            onDraggingChange={setDraggingRight}
+            className="hidden min-[1200px]:flex"
+          />
+        ) : null}
+
+        {/* Pane 3 (Desktop >=1200px): Resizable & Smoothly Collapsible Right Agenda Rail */}
+        <aside
+          aria-label="Google Calendar agenda"
+          aria-hidden={!settings.showRightRail}
+          style={{
+            width: settings.showRightRail
+              ? `${settings.rightRailWidth}px`
+              : '0px',
+          }}
+          className={`hidden shrink-0 flex-col overflow-hidden bg-[var(--bg-canvas)] min-[1200px]:flex ${
+            settings.showRightRail
+              ? 'border-l border-[var(--border-hairline)] opacity-100'
+              : 'pointer-events-none border-l-0 opacity-0'
+          } ${
+            draggingRight
+              ? 'transition-none'
+              : 'transition-[width,opacity] duration-200 ease-out'
+          }`}
+        >
+          <div
+            style={{
+              width: `${settings.rightRailWidth}px`,
+              padding: 'var(--space-panel)',
+            }}
+            className="min-h-0 flex-1 overflow-y-auto"
+          >
+            <AgendaView
+              items={items}
+              nowMs={nowMs}
+              calendarEvents={calendarEvents}
+              gcalConnected={gcalConnected}
+              gcalLoading={gcalLoading}
+              isSignedIn={Boolean(user)}
+              searchQuery={searchQuery}
+              onRefreshCalendar={() => void refreshCalendar()}
+              onOpenAuth={() => setAuthModalOpen(true)}
+              onToggleComplete={handleToggleComplete}
+              onUpdate={handleUpdateItem}
+              onDelete={handleSoftDelete}
+            />
+          </div>
+        </aside>
+      </div>
+
+      {paletteOpen ? (
+        <CommandPalette
+          items={items}
+          onClose={() => setPaletteOpen(false)}
+          onStartCapture={focusCapture}
+          onSelectSection={handleSelectSection}
+          onToggleComplete={handleToggleComplete}
+          onSetSearch={setSearchQuery}
+          onToggleTheme={cycleTheme}
+          onToggleLeftRail={() =>
+            updateSettings({ showLeftRail: !settings.showLeftRail })
+          }
+          onToggleRightRail={() =>
+            updateSettings({ showRightRail: !settings.showRightRail })
+          }
+          onOpenAccessibility={() => setAccessibilityOpen(true)}
+        />
+      ) : null}
+
+      {accessibilityOpen ? (
+        <AccessibilityModal
+          settings={settings}
+          onUpdate={updateSettings}
+          onResetLayout={resetLayout}
+          onClose={() => setAccessibilityOpen(false)}
+        />
+      ) : null}
+
+      {authModalOpen ? (
+        <AuthModal onClose={() => setAuthModalOpen(false)} />
+      ) : null}
+    </div>
+  );
+}

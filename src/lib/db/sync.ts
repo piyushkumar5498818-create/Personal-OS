@@ -21,7 +21,13 @@ import type {
   NoteAttachment,
 } from '@/lib/types/item';
 
-export type SyncConnectionState = 'synced' | 'syncing' | 'offline';
+export type SyncConnectionState = 'synced' | 'syncing' | 'offline' | 'error';
+
+export interface SyncOutcome {
+  ok: boolean;
+  changed?: boolean;
+  errorMessage?: string | null;
+}
 
 export interface RemoteItemRow {
   id: string;
@@ -54,6 +60,8 @@ export interface RemoteFolderRow {
   deleted_at: string | null;
 }
 
+const PUSH_BATCH_SIZE = 40;
+
 function getLastSyncKey(userId: string, table: 'items' | 'folders'): string {
   return `personal-os:last-sync:${table}:${userId}`;
 }
@@ -73,6 +81,12 @@ function writeLastSyncedAt(
 ): void {
   if (typeof window === 'undefined') return;
   window.localStorage.setItem(getLastSyncKey(userId, table), isoTimestamp);
+}
+
+export function clearSyncCursors(userId: string): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.removeItem(getLastSyncKey(userId, 'items'));
+  window.localStorage.removeItem(getLastSyncKey(userId, 'folders'));
 }
 
 export function fromRemoteRow(row: RemoteItemRow): Item {
@@ -171,20 +185,19 @@ function sortFoldersParentsFirst(folders: Folder[]): Folder[] {
   return [...folders].sort((a, b) => getDepth(a.id) - getDepth(b.id));
 }
 
-export async function pushPendingFolders(userId: string): Promise<boolean> {
+export async function pushPendingFolders(userId: string): Promise<SyncOutcome> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return false;
+    return { ok: false, errorMessage: null };
   }
 
   const pending = await listPendingFolders(userId);
   if (pending.length === 0) {
-    return true;
+    return { ok: true, errorMessage: null };
   }
 
   const supabase = getSupabaseBrowserClient();
   const ordered = sortFoldersParentsFirst(pending);
 
-  // Upsert parent-first to satisfy self-referencing parent_id foreign keys
   for (const folder of ordered) {
     const { error } = await supabase
       .from('folders')
@@ -192,7 +205,7 @@ export async function pushPendingFolders(userId: string): Promise<boolean> {
 
     if (error) {
       await markFoldersError(ordered.map((f) => f.id));
-      return false;
+      return { ok: false, errorMessage: error.message };
     }
   }
 
@@ -200,48 +213,56 @@ export async function pushPendingFolders(userId: string): Promise<boolean> {
     ordered.map((f) => ({ id: f.id, updated_at: f.updated_at })),
     userId
   );
-  return true;
+  return { ok: true, errorMessage: null };
 }
 
-export async function pushPendingItems(userId: string): Promise<boolean> {
+export async function pushPendingItems(userId: string): Promise<SyncOutcome> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return false;
+    return { ok: false, errorMessage: null };
   }
 
-  // Always flush pending folders and image blobs before upserting items
-  await pushPendingFolders(userId);
+  const folderRes = await pushPendingFolders(userId);
+  if (!folderRes.ok) {
+    return folderRes;
+  }
+
   await pushPendingAttachments(userId);
 
   const pending = await listPendingItems(userId);
   if (pending.length === 0) {
-    return true;
+    return { ok: true, errorMessage: null };
   }
 
   const supabase = getSupabaseBrowserClient();
-  const payload = pending.map((item) => toRemoteRow(item, userId));
 
-  const { error } = await supabase
-    .from('items')
-    .upsert(payload, { onConflict: 'id' });
+  // Batch upserts so large Finder folder imports never exceed request payload limits
+  for (let i = 0; i < pending.length; i += PUSH_BATCH_SIZE) {
+    const batch = pending.slice(i, i + PUSH_BATCH_SIZE);
+    const payload = batch.map((item) => toRemoteRow(item, userId));
 
-  if (error) {
-    await markItemsError(pending.map((item) => item.id));
-    return false;
+    const { error } = await supabase
+      .from('items')
+      .upsert(payload, { onConflict: 'id' });
+
+    if (error) {
+      await markItemsError(pending.slice(i).map((item) => item.id));
+      return { ok: false, errorMessage: error.message };
+    }
+
+    await markItemsSynced(
+      batch.map((item) => ({ id: item.id, updated_at: item.updated_at })),
+      userId
+    );
   }
 
-  await markItemsSynced(
-    pending.map((item) => ({ id: item.id, updated_at: item.updated_at })),
-    userId
-  );
-  return true;
+  return { ok: true, errorMessage: null };
 }
 
-export async function pullRemoteFolderDeltas(userId: string): Promise<{
-  ok: boolean;
-  changed: boolean;
-}> {
+export async function pullRemoteFolderDeltas(
+  userId: string
+): Promise<SyncOutcome> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return { ok: false, changed: false };
+    return { ok: false, changed: false, errorMessage: null };
   }
 
   const supabase = getSupabaseBrowserClient();
@@ -260,7 +281,11 @@ export async function pullRemoteFolderDeltas(userId: string): Promise<{
 
   const { data, error } = await query;
   if (error || !data) {
-    return { ok: false, changed: false };
+    return {
+      ok: false,
+      changed: false,
+      errorMessage: error?.message ?? 'Failed to fetch folders.',
+    };
   }
 
   const remoteFolders = (data as RemoteFolderRow[]).map(fromRemoteFolderRow);
@@ -273,15 +298,12 @@ export async function pullRemoteFolderDeltas(userId: string): Promise<{
     writeLastSyncedAt(userId, 'folders', new Date().toISOString());
   }
 
-  return { ok: true, changed };
+  return { ok: true, changed, errorMessage: null };
 }
 
-export async function pullRemoteDeltas(userId: string): Promise<{
-  ok: boolean;
-  changed: boolean;
-}> {
+export async function pullRemoteDeltas(userId: string): Promise<SyncOutcome> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return { ok: false, changed: false };
+    return { ok: false, changed: false, errorMessage: null };
   }
 
   const supabase = getSupabaseBrowserClient();
@@ -300,7 +322,11 @@ export async function pullRemoteDeltas(userId: string): Promise<{
 
   const { data, error } = await query;
   if (error || !data) {
-    return { ok: false, changed: false };
+    return {
+      ok: false,
+      changed: false,
+      errorMessage: error?.message ?? 'Failed to fetch items.',
+    };
   }
 
   const remoteItems = (data as RemoteItemRow[]).map(fromRemoteRow);
@@ -313,26 +339,35 @@ export async function pullRemoteDeltas(userId: string): Promise<{
     writeLastSyncedAt(userId, 'items', new Date().toISOString());
   }
 
-  return { ok: true, changed };
+  return { ok: true, changed, errorMessage: null };
 }
 
 export async function syncWithSupabase(userId: string): Promise<{
   state: SyncConnectionState;
   changed: boolean;
+  errorMessage: string | null;
 }> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return { state: 'offline', changed: false };
+    return { state: 'offline', changed: false, errorMessage: null };
   }
 
-  const foldersPushedOk = await pushPendingFolders(userId);
-  const itemsPushedOk = await pushPendingItems(userId);
+  const pushedItemsRes = await pushPendingItems(userId);
   const pulledFolders = await pullRemoteFolderDeltas(userId);
   const pulledItems = await pullRemoteDeltas(userId);
 
-  if (!foldersPushedOk || !itemsPushedOk || !pulledFolders.ok || !pulledItems.ok) {
+  const firstError =
+    pushedItemsRes.errorMessage ??
+    pulledFolders.errorMessage ??
+    pulledItems.errorMessage ??
+    null;
+
+  const changed = Boolean(pulledFolders.changed || pulledItems.changed);
+
+  if (!pushedItemsRes.ok || !pulledFolders.ok || !pulledItems.ok) {
     return {
-      state: 'offline',
-      changed: pulledFolders.changed || pulledItems.changed,
+      state: firstError ? 'error' : 'offline',
+      changed,
+      errorMessage: firstError,
     };
   }
 
@@ -343,17 +378,19 @@ export async function syncWithSupabase(userId: string): Promise<{
 
   if (remainingFolders.length > 0 || remainingItems.length > 0) {
     const flushedAgain = await pushPendingItems(userId);
-    if (!flushedAgain) {
+    if (!flushedAgain.ok) {
       return {
-        state: 'offline',
-        changed: pulledFolders.changed || pulledItems.changed,
+        state: flushedAgain.errorMessage ? 'error' : 'offline',
+        changed,
+        errorMessage: flushedAgain.errorMessage ?? null,
       };
     }
   }
 
   return {
     state: 'synced',
-    changed: pulledFolders.changed || pulledItems.changed,
+    changed,
+    errorMessage: null,
   };
 }
 

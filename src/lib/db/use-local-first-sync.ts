@@ -8,6 +8,7 @@ import {
   listActiveItems,
 } from '@/lib/db/indexeddb';
 import {
+  clearSyncCursors,
   pushPendingItems,
   subscribeToRemoteItems,
   syncWithSupabase,
@@ -21,8 +22,9 @@ interface UseLocalFirstSyncResult {
   user: User | null;
   authReady: boolean;
   syncState: SyncConnectionState;
+  syncError: string | null;
   triggerPush: () => void;
-  syncNow: () => void;
+  syncNow: (fullResync?: boolean) => void;
   signOut: () => Promise<void>;
 }
 
@@ -33,6 +35,7 @@ export function useLocalFirstSync(
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(!envConfigured);
   const [syncState, setSyncState] = useState<SyncConnectionState>('offline');
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   const userIdRef = useRef<string | null>(null);
   const inFlightRef = useRef(false);
@@ -53,11 +56,13 @@ export function useLocalFirstSync(
     async (uid: string) => {
       if (!envConfigured) {
         setSyncState('offline');
+        setSyncError(null);
         return;
       }
 
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         setSyncState('offline');
+        setSyncError(null);
         return;
       }
 
@@ -75,11 +80,13 @@ export function useLocalFirstSync(
           rerunRef.current = false;
           const result = await syncWithSupabase(targetUid);
           setSyncState(result.state);
+          setSyncError(result.errorMessage);
           await reloadFromIndexedDb(targetUid);
           targetUid = rerunRef.current ? userIdRef.current : null;
         }
-      } catch {
-        setSyncState('offline');
+      } catch (err) {
+        setSyncState('error');
+        setSyncError(err instanceof Error ? err.message : 'Sync failed.');
       } finally {
         inFlightRef.current = false;
       }
@@ -93,6 +100,7 @@ export function useLocalFirstSync(
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setSyncState('offline');
+      setSyncError(null);
       return;
     }
 
@@ -105,12 +113,16 @@ export function useLocalFirstSync(
     setSyncState('syncing');
 
     void pushPendingItems(uid)
-      .then(async (ok) => {
-        setSyncState(ok ? 'synced' : 'offline');
+      .then(async (res) => {
+        setSyncState(
+          res.ok ? 'synced' : res.errorMessage ? 'error' : 'offline'
+        );
+        setSyncError(res.errorMessage ?? null);
         await reloadFromIndexedDb(uid);
       })
-      .catch(() => {
-        setSyncState('offline');
+      .catch((err) => {
+        setSyncState('error');
+        setSyncError(err instanceof Error ? err.message : 'Push failed.');
       })
       .finally(() => {
         inFlightRef.current = false;
@@ -124,11 +136,17 @@ export function useLocalFirstSync(
       });
   }, [envConfigured, executeFullSync, reloadFromIndexedDb]);
 
-  const syncNow = useCallback(() => {
-    const uid = userIdRef.current;
-    if (!uid) return;
-    void executeFullSync(uid);
-  }, [executeFullSync]);
+  const syncNow = useCallback(
+    (fullResync = false) => {
+      const uid = userIdRef.current;
+      if (!uid) return;
+      if (fullResync) {
+        clearSyncCursors(uid);
+      }
+      void executeFullSync(uid);
+    },
+    [executeFullSync]
+  );
 
   useEffect(() => {
     if (!envConfigured) {
@@ -157,6 +175,7 @@ export function useLocalFirstSync(
       setAuthReady(true);
       if (!nextUser) {
         setSyncState('offline');
+        setSyncError(null);
       }
       void reloadFromIndexedDb(nextUser?.id ?? null);
     });
@@ -182,7 +201,9 @@ export function useLocalFirstSync(
         void reloadFromIndexedDb(uid);
       },
       onStatusChange: (nextState) => {
-        setSyncState((prev) => (prev === 'syncing' ? prev : nextState));
+        setSyncState((prev) =>
+          prev === 'syncing' || prev === 'error' ? prev : nextState
+        );
       },
     });
 
@@ -193,6 +214,7 @@ export function useLocalFirstSync(
 
     function handleOffline() {
       setSyncState('offline');
+      setSyncError(null);
     }
 
     function handleVisibility() {
@@ -225,12 +247,14 @@ export function useLocalFirstSync(
     userIdRef.current = null;
     setUser(null);
     setSyncState('offline');
+    setSyncError(null);
   }, [envConfigured]);
 
   return {
     user,
     authReady,
     syncState: user && envConfigured ? syncState : 'offline',
+    syncError: user && envConfigured ? syncError : null,
     triggerPush,
     syncNow,
     signOut,

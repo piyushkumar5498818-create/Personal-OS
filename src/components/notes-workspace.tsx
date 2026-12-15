@@ -131,7 +131,7 @@ export function NotesWorkspace({
       {/* Explorer + Notes List */}
       <div
         style={{ '--explorer-w': `${explorerWidth}px` } as React.CSSProperties}
-        className="flex min-h-0 w-full flex-col border-[var(--border-hairline)] md:w-[var(--explorer-w)] md:shrink-0 md:border-r"
+        className="flex min-h-0 flex-1 w-full flex-col border-[var(--border-hairline)] md:flex-none md:w-[var(--explorer-w)] md:shrink-0 md:border-r"
       >
         <FolderTree
           section="notes"

@@ -143,7 +143,7 @@ export function TasksWorkspace({
       {/* Left Explorer Tree for Tasks & Checklists */}
       <div
         style={{ '--explorer-w': `${explorerWidth}px` } as React.CSSProperties}
-        className="flex min-h-0 w-full flex-col border-[var(--border-hairline)] md:w-[var(--explorer-w)] md:shrink-0 md:border-r"
+        className="flex max-h-[34dvh] min-h-0 w-full shrink-0 flex-col border-b border-[var(--border-hairline)] md:max-h-none md:w-[var(--explorer-w)] md:border-b-0 md:border-r"
       >
         <FolderTree
           section="checklists"

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Calendar,
   Cloud,
   CloudOff,
@@ -116,6 +117,7 @@ export default function HomePage() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [accessibilityOpen, setAccessibilityOpen] = useState(false);
+  const [syncPanelOpen, setSyncPanelOpen] = useState(false);
   const [draggingLeft, setDraggingLeft] = useState(false);
   const [draggingRight, setDraggingRight] = useState(false);
   const [undoState, setUndoState] = useState<UndoState | null>(null);
@@ -133,8 +135,15 @@ export default function HomePage() {
     []
   );
 
-  const { user, authReady, syncState, triggerPush, syncNow, signOut } =
-    useLocalFirstSync(handleDataHydrated);
+  const {
+    user,
+    authReady,
+    syncState,
+    syncError,
+    triggerPush,
+    syncNow,
+    signOut,
+  } = useLocalFirstSync(handleDataHydrated);
 
   const refreshCalendar = useCallback(async () => {
     if (!user?.id) {
@@ -737,12 +746,21 @@ export default function HomePage() {
       .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
   }, [items, searchQuery]);
 
+  const pendingLocalCount = useMemo(
+    () =>
+      items.filter((i) => i.sync_status !== 'synced').length +
+      folders.filter((f) => f.sync_status !== 'synced').length,
+    [items, folders]
+  );
+
   const syncLabel =
     syncState === 'synced'
       ? 'Synced'
       : syncState === 'syncing'
         ? 'Syncing'
-        : 'Offline';
+        : syncState === 'error'
+          ? 'Sync Error'
+          : 'Offline';
 
   const currentThemeLabel =
     THEME_OPTIONS.find((t) => t.id === settings.theme)?.label ?? 'Evening';
@@ -784,42 +802,97 @@ export default function HomePage() {
             Personal OS
           </span>
 
-          <button
-            type="button"
-            tabIndex={settings.showTopBar ? 0 : -1}
-            onClick={() => {
-              if (user) {
-                syncNow();
-              } else {
-                setAuthModalOpen(true);
+          <div className="relative">
+            <button
+              type="button"
+              tabIndex={settings.showTopBar ? 0 : -1}
+              onClick={() => {
+                if (user) {
+                  setSyncPanelOpen((prev) => !prev);
+                } else {
+                  setAuthModalOpen(true);
+                }
+              }}
+              title={
+                user
+                  ? `Signed in as ${user.email ?? 'user'}. Click for sync details.`
+                  : 'Sign in to enable Supabase cloud sync'
               }
-            }}
-            title={
-              user
-                ? `Signed in as ${user.email ?? 'user'}. Click to sync now.`
-                : 'Sign in to enable Supabase cloud sync'
-            }
-            className="inline-flex h-8 items-center gap-1.5 border border-transparent px-2.5 font-mono text-[11px] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
-          >
-            {syncState === 'synced' ? (
-              <Cloud className="h-4 w-4 stroke-[1.5] text-[var(--accent-sage)]" />
-            ) : syncState === 'syncing' ? (
-              <RefreshCw className="h-4 w-4 animate-spin stroke-[1.5] text-[var(--accent-gold)]" />
-            ) : (
-              <CloudOff className="h-4 w-4 stroke-[1.5] text-[var(--ink-muted)]" />
-            )}
-            <span
-              className={
-                syncState === 'synced'
-                  ? 'text-[var(--accent-sage)]'
-                  : syncState === 'syncing'
-                    ? 'text-[var(--accent-gold)]'
-                    : 'text-[var(--ink-muted)]'
-              }
+              className="inline-flex h-8 items-center gap-1.5 border border-transparent px-2.5 font-mono text-[11px] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
             >
-              {syncLabel}
-            </span>
-          </button>
+              {syncState === 'synced' ? (
+                <Cloud className="h-4 w-4 stroke-[1.5] text-[var(--accent-sage)]" />
+              ) : syncState === 'syncing' ? (
+                <RefreshCw className="h-4 w-4 animate-spin stroke-[1.5] text-[var(--accent-gold)]" />
+              ) : syncState === 'error' ? (
+                <AlertTriangle className="h-4 w-4 stroke-[1.5] text-[var(--accent-terracotta)]" />
+              ) : (
+                <CloudOff className="h-4 w-4 stroke-[1.5] text-[var(--ink-muted)]" />
+              )}
+              <span
+                className={
+                  syncState === 'synced'
+                    ? 'text-[var(--accent-sage)]'
+                    : syncState === 'syncing'
+                      ? 'text-[var(--accent-gold)]'
+                      : syncState === 'error'
+                        ? 'text-[var(--accent-terracotta)]'
+                        : 'text-[var(--ink-muted)]'
+                }
+              >
+                {syncLabel}
+              </span>
+            </button>
+
+            {syncPanelOpen && user ? (
+              <div className="absolute top-10 left-0 z-50 w-72 border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 font-mono text-[11px]">
+                <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2">
+                  <span className="truncate font-semibold text-[var(--ink-primary)]">
+                    {user.email ?? user.id.slice(0, 8)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSyncPanelOpen(false)}
+                    aria-label="Close sync details"
+                    className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  >
+                    <X className="h-3.5 w-3.5 stroke-[1.5]" />
+                  </button>
+                </div>
+
+                <div className="mt-2 space-y-1.5 text-[var(--ink-muted)]">
+                  <p>Account ID: {user.id.slice(0, 8)}...</p>
+                  <p>Pending local writes: {pendingLocalCount}</p>
+                  {syncError ? (
+                    <div className="border border-[var(--accent-terracotta)]/60 bg-[var(--bg-surface)] p-2 text-[10px] leading-relaxed text-[var(--accent-terracotta)]">
+                      {syncError}
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="mt-3 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      syncNow(false);
+                    }}
+                    className="flex-1 border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-2 py-1.5 text-[11px] font-medium text-[var(--on-accent)] hover:opacity-90"
+                  >
+                    Sync Now
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      syncNow(true);
+                    }}
+                    className="flex-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1.5 text-[11px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)]"
+                  >
+                    Full Resync
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
         </div>
 
         <div className="flex items-center gap-1.5">

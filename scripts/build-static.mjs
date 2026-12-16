@@ -11,8 +11,8 @@ const serverOnlyPaths = [
     dest: join(stashDir, 'api'),
   },
   {
-    src: join(root, 'src', 'app', 'auth', 'callback'),
-    dest: join(stashDir, 'auth-callback'),
+    src: join(root, 'src', 'app', 'auth'),
+    dest: join(stashDir, 'auth'),
   },
 ];
 

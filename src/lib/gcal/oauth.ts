@@ -6,7 +6,7 @@ export const GCAL_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
 
 export function getAuthCallbackRedirectUrl(): string {
   if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
-    return `${getApiBaseUrl()}/auth/callback?app_redirect=1`;
+    return `${getApiBaseUrl()}/auth/mobile-callback`;
   }
   return `${window.location.origin}/auth/callback`;
 }

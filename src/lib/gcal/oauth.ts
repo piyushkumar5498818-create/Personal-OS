@@ -42,7 +42,16 @@ export async function startGoogleOAuth(options?: {
   }
 
   if (isNative && data?.url) {
-    window.open(data.url, '_system');
+    const nativeBridge = (
+      window as unknown as {
+        PersonalOSNative?: { openExternalUrl?: (url: string) => void };
+      }
+    ).PersonalOSNative;
+    if (nativeBridge?.openExternalUrl) {
+      nativeBridge.openExternalUrl(data.url);
+    } else {
+      window.open(data.url, '_blank');
+    }
   }
 }
 

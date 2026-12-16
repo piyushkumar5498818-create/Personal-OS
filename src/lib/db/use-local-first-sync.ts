@@ -181,11 +181,7 @@ export function useLocalFirstSync(
       void reloadFromIndexedDb(nextUser?.id ?? null);
     });
 
-    function handleOAuthCallback(event: Event) {
-      const detail = (event as CustomEvent<{ url?: string }>).detail;
-      const rawUrl = detail?.url;
-      if (!rawUrl) return;
-
+    function processOAuthUrl(rawUrl: string) {
       void (async () => {
         try {
           const parsed = new URL(rawUrl);
@@ -208,6 +204,22 @@ export function useLocalFirstSync(
           );
         }
       })();
+    }
+
+    function handleOAuthCallback(event: Event) {
+      const detail = (event as CustomEvent<{ url?: string }>).detail;
+      if (detail?.url) {
+        processOAuthUrl(detail.url);
+      }
+    }
+
+    const pendingWin = window as unknown as {
+      __pendingOAuthCallbackUrl?: string;
+    };
+    if (pendingWin.__pendingOAuthCallbackUrl) {
+      const pendingUrl = pendingWin.__pendingOAuthCallbackUrl;
+      delete pendingWin.__pendingOAuthCallbackUrl;
+      processOAuthUrl(pendingUrl);
     }
 
     window.addEventListener('personalos-oauth-callback', handleOAuthCallback);

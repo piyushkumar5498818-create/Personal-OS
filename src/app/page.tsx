@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import {
   AlertTriangle,
   Calendar,
@@ -172,6 +173,20 @@ export default function HomePage() {
     syncNow,
     signOut,
   } = useLocalFirstSync(handleDataHydrated);
+
+  const [mobileReturnUrl, setMobileReturnUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || Capacitor.isNativePlatform()) return;
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('code') || !/Android/i.test(navigator.userAgent)) return;
+    const intentUrl = `intent://auth/callback${window.location.search}#Intent;scheme=com.personalos.app;package=com.personalos.app;end`;
+    const timer = window.setTimeout(() => {
+      setMobileReturnUrl(intentUrl);
+      window.location.href = intentUrl;
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const refreshCalendar = useCallback(async () => {
     if (!user?.id) {
@@ -795,6 +810,22 @@ export default function HomePage() {
 
   return (
     <div className="flex h-dvh w-full flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+      {mobileReturnUrl ? (
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[var(--bg-canvas)] px-6 text-center">
+          <h2 className="font-serif text-lg font-medium text-[var(--ink-primary)]">
+            Sign-in complete
+          </h2>
+          <p className="mt-1.5 font-mono text-xs text-[var(--ink-muted)]">
+            Returning to Personal OS on your phone…
+          </p>
+          <a
+            href={mobileReturnUrl}
+            className="mt-5 inline-flex h-10 items-center justify-center border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-5 text-sm font-medium text-[var(--on-accent)]"
+          >
+            Open Personal OS App
+          </a>
+        </div>
+      ) : null}
       {/* Smoothly collapsible top utility bar */}
       <header
         aria-hidden={!settings.showTopBar}

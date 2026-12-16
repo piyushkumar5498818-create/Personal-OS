@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Play, RefreshCw } from 'lucide-react';
 import type { TerminalOutputPayload } from '@/components/terminal-panel';
+import { apiUrl } from '@/lib/api/base-url';
 import { tokenizeCodeVerbatim, type TokenKind } from '@/lib/code/highlight';
 
 type BodySegment =
@@ -198,7 +199,7 @@ function VerbatimCodeBlock({
     setRunning(true);
     onTerminalStart?.();
     try {
-      const res = await fetch('/api/code/run', {
+      const res = await fetch(apiUrl('/api/code/run'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

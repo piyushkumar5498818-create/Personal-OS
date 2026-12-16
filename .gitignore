@@ -9,6 +9,12 @@
 /build
 /.vercel
 
+# native build outputs
+/src-tauri/target/
+/android/.gradle/
+/android/app/build/
+/android/build/
+
 # misc
 .DS_Store
 *.pem

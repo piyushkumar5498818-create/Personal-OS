@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
+import { apiUrl } from '@/lib/api/base-url';
 import {
   clearCachedCalendarEvents,
   listActiveFolders,
@@ -240,9 +241,9 @@ export function useLocalFirstSync(
     if (!envConfigured) return;
     const supabase = getSupabaseBrowserClient();
     await supabase.auth.signOut();
-    await fetch('/api/gcal/events?clearSession=1', { method: 'DELETE' }).catch(
-      () => undefined
-    );
+    await fetch(apiUrl('/api/gcal/events?clearSession=1'), {
+      method: 'DELETE',
+    }).catch(() => undefined);
     await clearCachedCalendarEvents();
     userIdRef.current = null;
     setUser(null);

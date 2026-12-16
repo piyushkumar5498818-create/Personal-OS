@@ -1,3 +1,4 @@
+import { apiUrl } from '@/lib/api/base-url';
 import {
   removeCachedCalendarEvent,
   replaceCachedCalendarEvents,
@@ -17,7 +18,7 @@ export async function fetchRemoteCalendarEvents(): Promise<FetchCalendarResult> 
   }
 
   try {
-    const res = await fetch('/api/gcal/events', {
+    const res = await fetch(apiUrl('/api/gcal/events'), {
       method: 'GET',
       cache: 'no-store',
     });
@@ -74,7 +75,9 @@ export async function syncTaskWithGoogleCalendar(
 
     try {
       const res = await fetch(
-        `/api/gcal/events?eventId=${encodeURIComponent(item.gcal_event_id)}`,
+        apiUrl(
+          `/api/gcal/events?eventId=${encodeURIComponent(item.gcal_event_id)}`
+        ),
         { method: 'DELETE' }
       );
       if (!res.ok) {
@@ -99,7 +102,7 @@ export async function syncTaskWithGoogleCalendar(
   }
 
   try {
-    const res = await fetch('/api/gcal/events', {
+    const res = await fetch(apiUrl('/api/gcal/events'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

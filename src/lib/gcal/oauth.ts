@@ -1,18 +1,30 @@
+import { Capacitor } from '@capacitor/core';
+import { getApiBaseUrl } from '@/lib/api/base-url';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 
 export const GCAL_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+
+export function getAuthCallbackRedirectUrl(): string {
+  if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
+    return `${getApiBaseUrl()}/auth/callback?app_redirect=1`;
+  }
+  return `${window.location.origin}/auth/callback`;
+}
 
 export async function startGoogleOAuth(options?: {
   includeCalendar?: boolean;
 }): Promise<void> {
   const includeCalendar = options?.includeCalendar ?? false;
   const supabase = getSupabaseBrowserClient();
+  const isNative = typeof window !== 'undefined' && Capacitor.isNativePlatform();
+  const redirectTo = getAuthCallbackRedirectUrl();
 
-  const { error } = await supabase.auth.signInWithOAuth({
+  const { data, error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: includeCalendar
       ? {
-          redirectTo: `${window.location.origin}/auth/callback`,
+          redirectTo,
+          skipBrowserRedirect: isNative,
           scopes: GCAL_SCOPE,
           queryParams: {
             access_type: 'offline',
@@ -20,12 +32,17 @@ export async function startGoogleOAuth(options?: {
           },
         }
       : {
-          redirectTo: `${window.location.origin}/auth/callback`,
+          redirectTo,
+          skipBrowserRedirect: isNative,
         },
   });
 
   if (error) {
     throw error;
+  }
+
+  if (isNative && data?.url) {
+    window.open(data.url, '_system');
   }
 }
 

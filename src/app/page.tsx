@@ -798,10 +798,10 @@ export default function HomePage() {
       {/* Smoothly collapsible top utility bar */}
       <header
         aria-hidden={!settings.showTopBar}
-        className={`relative z-30 flex shrink-0 items-center justify-between gap-3 bg-[var(--bg-canvas)] px-4 transition-[height,opacity] duration-200 ease-out md:px-5 ${
+        className={`relative z-30 flex shrink-0 items-center justify-between gap-2 bg-[var(--bg-canvas)] px-3 pt-[env(safe-area-inset-top)] transition-[min-height,height,opacity] duration-200 ease-out sm:gap-3 sm:px-4 md:px-5 ${
           settings.showTopBar
-            ? 'h-13 overflow-visible border-b border-[var(--border-hairline)] opacity-100'
-            : 'pointer-events-none h-0 overflow-hidden border-b-0 opacity-0'
+            ? 'min-h-13 overflow-visible border-b border-[var(--border-hairline)] opacity-100'
+            : 'pointer-events-none h-0 overflow-hidden border-b-0 pt-0 opacity-0'
         }`}
       >
         <div className="flex min-w-0 items-center gap-2">
@@ -923,8 +923,18 @@ export default function HomePage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <div className="relative flex items-center">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+          <button
+            type="button"
+            tabIndex={settings.showTopBar ? 0 : -1}
+            onClick={() => setPaletteOpen(true)}
+            aria-label="Search or run command"
+            className="inline-flex h-8 w-8 items-center justify-center border border-transparent text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)] sm:hidden"
+          >
+            <Search className="h-4 w-4 stroke-[1.5]" />
+          </button>
+
+          <div className="relative hidden items-center sm:flex">
             <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 stroke-[1.5] text-[var(--ink-muted)]" />
             <input
               ref={searchInputRef}

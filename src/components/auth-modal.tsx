@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Calendar, Check, LogIn, Mail, X } from 'lucide-react';
-import { startGoogleOAuth } from '@/lib/gcal/oauth';
+import { getAuthCallbackRedirectUrl, startGoogleOAuth } from '@/lib/gcal/oauth';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 
 interface AuthModalProps {
@@ -32,7 +32,7 @@ export function AuthModal({ onClose }: AuthModalProps) {
       const { error } = await supabase.auth.signInWithOtp({
         email: trimmed,
         options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback`,
+          emailRedirectTo: getAuthCallbackRedirectUrl(),
         },
       });
 

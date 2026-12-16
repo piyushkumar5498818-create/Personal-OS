@@ -181,8 +181,40 @@ export function useLocalFirstSync(
       void reloadFromIndexedDb(nextUser?.id ?? null);
     });
 
+    function handleOAuthCallback(event: Event) {
+      const detail = (event as CustomEvent<{ url?: string }>).detail;
+      const rawUrl = detail?.url;
+      if (!rawUrl) return;
+
+      void (async () => {
+        try {
+          const parsed = new URL(rawUrl);
+          const code = parsed.searchParams.get('code');
+          const tokenHash = parsed.searchParams.get('token_hash');
+          const type = parsed.searchParams.get('type');
+
+          if (code) {
+            await supabase.auth.exchangeCodeForSession(code);
+          } else if (tokenHash && type) {
+            await supabase.auth.verifyOtp({
+              type: type as 'email' | 'magiclink' | 'recovery' | 'invite' | 'email_change',
+              token_hash: tokenHash,
+            });
+          }
+        } catch (err) {
+          setSyncState('error');
+          setSyncError(
+            err instanceof Error ? err.message : 'Unable to complete sign-in.'
+          );
+        }
+      })();
+    }
+
+    window.addEventListener('personalos-oauth-callback', handleOAuthCallback);
+
     return () => {
       mounted = false;
+      window.removeEventListener('personalos-oauth-callback', handleOAuthCallback);
       subscription.unsubscribe();
     };
   }, [envConfigured, reloadFromIndexedDb]);

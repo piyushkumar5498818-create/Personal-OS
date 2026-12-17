@@ -14,6 +14,11 @@ A single-user, local-first command center for **Tasks & Checklists**, **Academic
 | **Android** | `Personal-OS_0.1.0.apk` (5.3 MB) | [Download `.apk`](https://github.com/piyushkumar5498818-create/Personal-OS/raw/main/releases/Personal-OS_0.1.0.apk) | Capacitor debug APK (enable *Install unknown apps* when prompted) |
 | **Web / PWA** | Hosted on Vercel | [Open Web App](https://personal-os-ivory-alpha.vercel.app) | Works offline via IndexedDB |
 
+### Tester Notes
+- **Sign-In:** Use **Email Magic Link** to test right away with any email address. **Continue with Google / Google Calendar** is currently restricted to approved **Test Users** in Google Cloud Console while the OAuth app is in testing mode.
+- **macOS `.dmg`:** Because the build is not Apple-notarized yet, if macOS blocks opening it, right-click **Personal OS → Open** (or run `xattr -cr "/Applications/Personal OS.app"` in Terminal).
+- **Android `.apk`:** Enable **Install unknown apps** for your browser or file manager if Android prompts during installation.
+
 ---
 
 ## Core Features

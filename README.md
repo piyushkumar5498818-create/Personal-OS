@@ -8,36 +8,75 @@ A single-user, local-first command center for **Tasks & Checklists**, **Academic
 
 ## Downloads
 
-| Platform | Package | Download | Notes |
-| --- | --- | --- | --- |
-| **macOS (Apple Silicon)** | `Personal-OS_0.1.0_aarch64.dmg` (3.6 MB) | [Download `.dmg`](https://github.com/piyushkumar5498818-create/Personal-OS/raw/main/releases/Personal-OS_0.1.0_aarch64.dmg) | Native Tauri v2 desktop app |
-| **Android** | `Personal-OS_0.1.0.apk` (5.3 MB) | [Download `.apk`](https://github.com/piyushkumar5498818-create/Personal-OS/raw/main/releases/Personal-OS_0.1.0.apk) | Capacitor debug APK (enable *Install unknown apps* when prompted) |
-| **Web / PWA** | Hosted on Vercel | [Open Web App](https://personal-os-ivory-alpha.vercel.app) | Works offline via IndexedDB |
+> **No API keys or `.env` setup needed for testers.** All production keys are already bundled into the Web App, `.dmg`, and `.apk`.
 
-### Tester Notes
-- **Sign-In:** Use **Email Magic Link** to test right away with any email address. **Continue with Google / Google Calendar** is currently restricted to approved **Test Users** in Google Cloud Console while the OAuth app is in testing mode.
-- **macOS `.dmg`:** Because the build is not Apple-notarized yet, if macOS blocks opening it, right-click **Personal OS → Open** (or run `xattr -cr "/Applications/Personal OS.app"` in Terminal).
-- **Android `.apk`:** Enable **Install unknown apps** for your browser or file manager if Android prompts during installation.
+| Platform | Package | Download | Best For |
+| --- | --- | --- | --- |
+| **Web / PWA** | Hosted on Vercel | [Open Web App](https://personal-os-ivory-alpha.vercel.app) | Instant testing in any browser |
+| **macOS (Apple Silicon)** | `Personal-OS_0.1.0_aarch64.dmg` (3.6 MB) | [Download `.dmg`](https://github.com/piyushkumar5498818-create/Personal-OS/raw/main/releases/Personal-OS_0.1.0_aarch64.dmg) | Native desktop app + local folder import |
+| **Android** | `Personal-OS_0.1.0.apk` (5.3 MB) | [Download `.apk`](https://github.com/piyushkumar5498818-create/Personal-OS/raw/main/releases/Personal-OS_0.1.0.apk) | Testing mobile UI & cross-device sync |
 
 ---
 
-## Core Features
+## Step-by-Step Tester Guide
 
-- **Local-First `<16ms` Engine:** All reads and writes go straight to **IndexedDB** (Dexie) first, then sync in the background to **Supabase** (`postgres_changes` Realtime, UTC `updated_at` last-write-wins, `deleted_at` soft deletes, single-user RLS).
-- **Academic Notes & Folder Mirroring:**
-  - Nested folder/subfolder **Navigator** mirroring macOS Finder / OS file trees, including **1-click local folder import** that recreates your entire directory hierarchy.
-  - Multi-tab VS Code–style workspace with resizable panes, verbatim fenced code blocks (preserving exact tabs/spaces + 1-click copy), and `Cmd+V` clipboard image paste synced via Supabase Storage (`note-attachments`).
-- **Built-in Compiler, Interpreter & Live Preview:**
-  - Run **C**, **C++**, **Python**, and **JavaScript** directly in a dockable/tabbed terminal (local GCC/G++/Python3 or cloud fallback on Vercel) with custom `stdin`.
-  - Preview **HTML** and **CSS** in a split-pane sandboxed tab.
-- **Tasks & Folder-Organized Checklists:** Separate workspace for tasks and ad-hoc checklists with folder organization, completion toggles, due dates, and clearing completed items.
-- **Quick Notes:** Fast scratchpad stream isolated from your Academic Notes tree, with prefix shortcuts (`t:`, `n:`, `s:`).
-- **Two-Way Google Calendar Bridge:**
-  - Two sign-in choices: **Continue with Google** (app sync only) or **Continue with Google + Calendar** (`calendar.events` scope, `-7d` to `+30d` rolling window).
-  - Push scheduled tasks (`due_at` + `Sync to Calendar`) directly to Google Calendar without duplicates (`gcal_event_id`).
-- **Editorial Theme & Layout Accessibility:**
-  - Responsive 1-column mobile thumb-zone bar (`<768px`), 2-column tablet split (`768px–1199px`), and 3-pane desktop layout (`>=1200px`).
-  - **10+ Themes** (Evening, Paper, Aura, Jellyfish, Nord, Dracula, Monokai, Solarized, Gruvbox, Tokyo Night) with syntax-highlighted code blocks, auto-hiding hover rails, and customizable spacing.
+Follow these steps in order to test the complete workflow from Mac/Web to Android.
+
+### Step 1: Install or Open the App
+- **Web:** Open [personal-os-ivory-alpha.vercel.app](https://personal-os-ivory-alpha.vercel.app) in Chrome, Safari, or Edge.
+- **macOS (`.dmg`):**
+  1. Download and open `Personal-OS_0.1.0_aarch64.dmg`, then drag **Personal OS** into **Applications**.
+  2. Since the build is not Apple-notarized yet, if macOS blocks opening it, **right-click Personal OS → Open** (or run `xattr -cr "/Applications/Personal OS.app"` in Terminal).
+- **Android (`.apk`):**
+  1. Download `Personal-OS_0.1.0.apk` on your phone and tap it to install.
+  2. Allow **Install unknown apps** for your browser or file manager if Android prompts.
+
+### Step 2: Sign In to Enable Cloud Sync
+The app works offline right away, and shows **Offline** in the top-left until you sign in.
+
+1. Click **Sign in** in the top-right bar.
+2. **Recommended for all testers (works immediately):**
+   - Enter your email under **Email Magic Link** and click **Send Magic Link**.
+   - Open the email on the **same device** and click the sign-in link.
+3. **Optional — Google / Google Calendar Sign-In:**
+   - **Continue with Google** (app sync only) and **Continue with Google + Calendar** (app sync + Google Calendar) only work if your Gmail has been added to **Test Users** by the project owner.
+   - If Google shows *"App isn't verified"*, click **Advanced → Go to … (unsafe)** and allow the requested permissions.
+4. Confirm the top-left status changes from **Offline** to **Synced**.
+
+### Step 3: Test the Core Workflows
+
+#### A. Import a Folder Tree (Mac / Web) & Verify Sync on Phone
+1. Open the **Notes** section.
+2. In the **Navigator** sidebar, click **Import** and select any local folder (for example, a coding/study folder containing subfolders and `.cpp`, `.py`, `.md`, or `.txt` files).
+3. Verify that the nested folders and notes appear in the Navigator matching your Finder/Explorer structure.
+4. Open **Personal OS** on your **Android phone**, sign in with the **same email/account**, and verify that the exact same folders and notes appear.
+
+#### B. Code Blocks, Built-in Runner & Image Paste
+1. Open any code note or create a new note and click **Code** to insert a fenced code block (supports `cpp`, `c`, `python`, `js`, `html`, `css`).
+2. Switch between **Edit**, **Split**, and **Preview** in the note toolbar.
+3. Click **Run** on a `C`, `C++`, `Python`, or `JS` block to execute it in the **Terminal** (you can pass custom `stdin`, dock the terminal below, or **Open as Tab**).
+4. Click **Preview** on an `HTML` or `CSS` block to render it in a split preview tab.
+5. Copy any image to your clipboard and press `Cmd + V` (`Ctrl + V`) inside a note editor to test image upload & cross-device sync.
+
+#### C. Tasks, Checklists & Quick Notes
+1. Open **Tasks** (press `T` on desktop or tap **Tasks** in the bottom bar on mobile).
+2. Create folders/subfolders, add tasks or checklist items, toggle completion, and assign a due date.
+3. Open **Quick** (press `N`), type a fast note (or use prefixes `t:`, `s:`, `n:`), and confirm Quick Notes stay separate from Academic Notes.
+
+#### D. Google Calendar & Agenda *(if signed in with Google + Calendar)*
+1. Open **Agenda** (press `C` on mobile/tablet, or check the right rail on desktop).
+2. Verify your Google Calendar events (`-7d` to `+30d` window) appear alongside due tasks.
+3. Enable **Sync to Calendar** on a task with a due date and confirm the event is created in your Google Calendar.
+
+#### E. Themes, Rails & Shortcuts
+1. Click the theme button in the top bar (**Evening**, **Paper**, **Aura**, **Jellyfish**, **Nord**, **Dracula**, etc.) to test editor and syntax themes.
+2. Click **Layout** (`Cmd + ,`) to test auto-hiding hover rails, drag-resizable widths, and spacing options.
+
+### Step 4: Share Your Feedback
+When reporting issues or suggestions, please note:
+- Which platform you tested on (**Web**, **macOS `.dmg`**, or **Android `.apk`**)
+- Which sign-in method you used (**Magic Link** or **Google**)
+- Any error messages or screenshots
 
 ---
 
@@ -66,7 +105,7 @@ A single-user, local-first command center for **Tasks & Checklists**, **Academic
 
 ---
 
-## Local Setup & Development
+## Local Setup & Development (For Contributors)
 
 1. **Install dependencies:**
    ```bash

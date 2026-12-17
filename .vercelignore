@@ -2,3 +2,4 @@ android
 src-tauri
 out
 .static-stash
+releases

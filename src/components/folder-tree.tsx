@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -36,7 +36,7 @@ interface FolderTreeProps {
   itemNoun: string;
 }
 
-export function FolderTree({
+export const FolderTree = memo(function FolderTree({
   section,
   folders,
   items,
@@ -469,4 +469,4 @@ export function FolderTree({
       </div>
     </div>
   );
-}
+});

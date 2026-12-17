@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import {
   Calendar,
   CalendarPlus,
@@ -77,7 +77,7 @@ function eventOverlapsDay(
   return startMs <= dayEndMs && effectiveEnd >= dayStartMs;
 }
 
-export function AgendaView({
+export const AgendaView = memo(function AgendaView({
   items,
   nowMs,
   calendarEvents,
@@ -371,4 +371,4 @@ export function AgendaView({
       ) : null}
     </div>
   );
-}
+});

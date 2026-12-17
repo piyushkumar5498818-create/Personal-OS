@@ -1,5 +1,6 @@
 'use client';
 
+import { memo } from 'react';
 import { Calendar, FileText, ListChecks, Pin, PinOff, Zap } from 'lucide-react';
 import { NAV_SECTIONS, type NavSection } from '@/lib/items/constants';
 
@@ -30,7 +31,7 @@ function SectionIcon({ section }: { section: NavSection }) {
   }
 }
 
-export function LeftNavRail({
+export const LeftNavRail = memo(function LeftNavRail({
   activeSection,
   counts,
   pinned,
@@ -42,7 +43,7 @@ export function LeftNavRail({
   onMouseEnter,
   onMouseLeave,
 }: LeftNavRailProps) {
-  const isFloating = !pinned && hovered;
+  const isFloating = !pinned;
   const isVisible = pinned || hovered;
 
   return (
@@ -51,19 +52,19 @@ export function LeftNavRail({
       aria-hidden={!isVisible}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
-      style={{ width: pinned ? `${width}px` : isFloating ? `${width}px` : '0px' }}
+      style={{ width: `${width}px` }}
       className={`${
         isFloating
-          ? 'fixed top-13 bottom-0 left-0 z-40 border-r border-[var(--border-hairline)]'
+          ? 'fixed top-13 bottom-0 left-0 z-40 will-change-[transform,opacity]'
           : 'relative shrink-0'
       } hidden overflow-hidden bg-[var(--bg-surface)] md:flex md:flex-col ${
         isVisible
-          ? 'border-r border-[var(--border-hairline)] opacity-100 translate-x-0 scale-100'
-          : 'pointer-events-none border-r-0 opacity-0 -translate-x-2 scale-[0.98]'
+          ? 'border-r border-[var(--border-hairline)] opacity-100 translate-x-0'
+          : 'pointer-events-none border-r-0 opacity-0 -translate-x-full'
       } ${
-        dragging
+        dragging || pinned
           ? 'transition-none'
-          : 'transition-[width,opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]'
+          : 'transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]'
       }`}
     >
       <div
@@ -144,4 +145,4 @@ export function LeftNavRail({
       </div>
     </aside>
   );
-}
+});

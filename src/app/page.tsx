@@ -131,29 +131,44 @@ export default function HomePage() {
   const leftHoverTimerRef = useRef<number | null>(null);
   const rightHoverTimerRef = useRef<number | null>(null);
 
-  function scheduleHoverLeft(open: boolean) {
-    if (leftHoverTimerRef.current) {
-      window.clearTimeout(leftHoverTimerRef.current);
-      leftHoverTimerRef.current = null;
-    }
-    if (!settings.autoHideRails || settings.showLeftRail) return;
-    const delay = open ? settings.hoverRevealDelayMs : 180;
-    leftHoverTimerRef.current = window.setTimeout(() => {
-      setHoverLeftOpen(open);
-    }, delay);
-  }
+  const scheduleHoverLeft = useCallback(
+    (open: boolean) => {
+      if (leftHoverTimerRef.current) {
+        window.clearTimeout(leftHoverTimerRef.current);
+        leftHoverTimerRef.current = null;
+      }
+      if (!settings.autoHideRails || settings.showLeftRail) return;
+      const delay = open ? settings.hoverRevealDelayMs : 180;
+      leftHoverTimerRef.current = window.setTimeout(() => {
+        setHoverLeftOpen(open);
+      }, delay);
+    },
+    [settings.autoHideRails, settings.showLeftRail, settings.hoverRevealDelayMs]
+  );
 
-  function scheduleHoverRight(open: boolean) {
-    if (rightHoverTimerRef.current) {
-      window.clearTimeout(rightHoverTimerRef.current);
-      rightHoverTimerRef.current = null;
-    }
-    if (!settings.autoHideRails || settings.showRightRail) return;
-    const delay = open ? settings.hoverRevealDelayMs : 180;
-    rightHoverTimerRef.current = window.setTimeout(() => {
-      setHoverRightOpen(open);
-    }, delay);
-  }
+  const scheduleHoverRight = useCallback(
+    (open: boolean) => {
+      if (rightHoverTimerRef.current) {
+        window.clearTimeout(rightHoverTimerRef.current);
+        rightHoverTimerRef.current = null;
+      }
+      if (!settings.autoHideRails || settings.showRightRail) return;
+      const delay = open ? settings.hoverRevealDelayMs : 180;
+      rightHoverTimerRef.current = window.setTimeout(() => {
+        setHoverRightOpen(open);
+      }, delay);
+    },
+    [settings.autoHideRails, settings.showRightRail, settings.hoverRevealDelayMs]
+  );
+
+  const handleLeftMouseEnter = useCallback(
+    () => scheduleHoverLeft(true),
+    [scheduleHoverLeft]
+  );
+  const handleLeftMouseLeave = useCallback(
+    () => scheduleHoverLeft(false),
+    [scheduleHoverLeft]
+  );
 
   const handleDataHydrated = useCallback(
     (loadedItems: Item[], loadedFolders: Folder[]) => {
@@ -808,6 +823,30 @@ export default function HomePage() {
   const currentThemeLabel =
     THEME_OPTIONS.find((t) => t.id === settings.theme)?.label ?? 'Evening';
 
+  const handleLeftSelectSection = useCallback(
+    (section: NavSection) => {
+      handleSelectSection(section);
+      if (!settings.showLeftRail) {
+        updateSettings({ showLeftRail: true });
+        setHoverLeftOpen(false);
+      }
+    },
+    [handleSelectSection, settings.showLeftRail, updateSettings]
+  );
+
+  const handleLeftTogglePin = useCallback(() => {
+    updateSettings({ showLeftRail: !settings.showLeftRail });
+    setHoverLeftOpen(false);
+  }, [settings.showLeftRail, updateSettings]);
+
+  const handleRefreshCalendar = useCallback(() => {
+    void refreshCalendar();
+  }, [refreshCalendar]);
+
+  const handleOpenAuth = useCallback(() => {
+    setAuthModalOpen(true);
+  }, []);
+
   return (
     <div className="flex h-dvh w-full flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
       {mobileReturnUrl ? (
@@ -1114,19 +1153,10 @@ export default function HomePage() {
           hovered={hoverLeftOpen}
           width={settings.leftRailWidth}
           dragging={draggingLeft}
-          onSelectSection={(section) => {
-            handleSelectSection(section);
-            if (!settings.showLeftRail) {
-              updateSettings({ showLeftRail: true });
-              setHoverLeftOpen(false);
-            }
-          }}
-          onTogglePin={() => {
-            updateSettings({ showLeftRail: !settings.showLeftRail });
-            setHoverLeftOpen(false);
-          }}
-          onMouseEnter={() => scheduleHoverLeft(true)}
-          onMouseLeave={() => scheduleHoverLeft(false)}
+          onSelectSection={handleLeftSelectSection}
+          onTogglePin={handleLeftTogglePin}
+          onMouseEnter={handleLeftMouseEnter}
+          onMouseLeave={handleLeftMouseLeave}
         />
 
         {settings.showLeftRail ? (
@@ -1142,7 +1172,7 @@ export default function HomePage() {
         ) : null}
 
         {/* Pane 2: Center Workspace (flex-1) */}
-        <main className="flex min-w-0 flex-1 flex-col">
+        <main className="flex min-w-0 flex-1 flex-col [contain:layout_style]">
           {/* Desktop Quick Capture header (for Quick Notes); Mobile Bottom Thumb-Zone Nav */}
           <section
             style={{ padding: activeSection === 'quick' ? 'var(--space-panel)' : undefined }}
@@ -1418,24 +1448,19 @@ export default function HomePage() {
               setHoverRightOpen(false);
             }
           }}
-          style={{
-            width:
-              settings.showRightRail || hoverRightOpen
-                ? `${settings.rightRailWidth}px`
-                : '0px',
-          }}
+          style={{ width: `${settings.rightRailWidth}px` }}
           className={`${
-            !settings.showRightRail && hoverRightOpen
-              ? 'fixed top-13 right-0 bottom-0 z-40 border-l border-[var(--border-hairline)]'
+            !settings.showRightRail
+              ? 'fixed top-13 right-0 bottom-0 z-40 will-change-[transform,opacity]'
               : 'relative shrink-0'
           } hidden flex-col overflow-hidden bg-[var(--bg-canvas)] min-[1200px]:flex ${
             settings.showRightRail || hoverRightOpen
-              ? 'border-l border-[var(--border-hairline)] opacity-100 translate-x-0 scale-100'
-              : 'pointer-events-none border-l-0 opacity-0 translate-x-2 scale-[0.98]'
+              ? 'border-l border-[var(--border-hairline)] opacity-100 translate-x-0'
+              : 'pointer-events-none border-l-0 opacity-0 translate-x-full'
           } ${
-            draggingRight
+            draggingRight || settings.showRightRail
               ? 'transition-none'
-              : 'transition-[width,opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]'
+              : 'transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]'
           }`}
         >
           <div
@@ -1453,8 +1478,8 @@ export default function HomePage() {
               gcalLoading={gcalLoading}
               isSignedIn={Boolean(user)}
               searchQuery={searchQuery}
-              onRefreshCalendar={() => void refreshCalendar()}
-              onOpenAuth={() => setAuthModalOpen(true)}
+              onRefreshCalendar={handleRefreshCalendar}
+              onOpenAuth={handleOpenAuth}
               onToggleComplete={handleToggleComplete}
               onUpdate={handleUpdateItem}
               onDelete={handleSoftDelete}

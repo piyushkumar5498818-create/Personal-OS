@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useMemo, useState } from 'react';
+import { Fragment, memo, useMemo, useState } from 'react';
 import { Check, CornerDownLeft, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { apiUrl } from '@/lib/api/base-url';
 import {
@@ -23,6 +23,117 @@ interface CopilotPanelProps {
   folders: Folder[];
   activeNote: Item | null;
   onApplyNoteBody: (noteId: string, nextBody: string) => void;
+}
+
+function renderInlineMarkdown(text: string) {
+  // Clean up simple inline LaTeX wrappers like $O(N)$ or $10^5$ so raw $ signs don't clutter prose
+  const cleaned = text.replace(/\$([^$\n]{1,40})\$/g, '`$1`');
+  const tokens = cleaned.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return tokens.map((token, idx) => {
+    if (token.startsWith('**') && token.endsWith('**') && token.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold text-[var(--ink-primary)]">
+          {token.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (token.startsWith('`') && token.endsWith('`') && token.length > 2) {
+      return (
+        <code
+          key={idx}
+          className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--accent-peach)]"
+        >
+          {token.slice(1, -1)}
+        </code>
+      );
+    }
+    return <Fragment key={idx}>{token}</Fragment>;
+  });
+}
+
+function FormattedCopilotText({ text }: { text: string }) {
+  // Split fenced code blocks first
+  const segments = text.split(/(```[\s\S]*?```)/g);
+
+  return (
+    <div className="space-y-2 text-[12.5px] leading-relaxed text-[var(--ink-primary)]">
+      {segments.map((seg, segIdx) => {
+        if (seg.startsWith('```') && seg.endsWith('```')) {
+          const inner = seg.slice(3, -3);
+          const firstNewline = inner.indexOf('\n');
+          const lang =
+            firstNewline >= 0 ? inner.slice(0, firstNewline).trim() : '';
+          const code =
+            firstNewline >= 0 ? inner.slice(firstNewline + 1) : inner;
+          return (
+            <div
+              key={segIdx}
+              className="overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+            >
+              {lang ? (
+                <div className="border-b border-[var(--border-hairline)] px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
+                  {lang}
+                </div>
+              ) : null}
+              <pre className="overflow-x-auto p-2.5 font-mono text-[11px] leading-relaxed text-[var(--ink-primary)]">
+                <code>{code.trimEnd()}</code>
+              </pre>
+            </div>
+          );
+        }
+
+        const lines = seg.split(/\r?\n/);
+        return (
+          <div key={segIdx} className="space-y-1.5">
+            {lines.map((rawLine, lineIdx) => {
+              const line = rawLine.trim();
+              if (!line) return <div key={lineIdx} className="h-1" />;
+
+              const headingMatch = line.match(/^(#{1,3})\s+(.+)$/);
+              if (headingMatch) {
+                return (
+                  <p
+                    key={lineIdx}
+                    className="pt-1 font-serif text-[13px] font-semibold text-[var(--accent-gold)]"
+                  >
+                    {renderInlineMarkdown(headingMatch[2])}
+                  </p>
+                );
+              }
+
+              const bulletMatch = line.match(/^[-*]\s+(.+)$/);
+              if (bulletMatch) {
+                return (
+                  <div key={lineIdx} className="flex items-start gap-2 pl-1">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-sage)]" />
+                    <span className="min-w-0 flex-1">
+                      {renderInlineMarkdown(bulletMatch[1])}
+                    </span>
+                  </div>
+                );
+              }
+
+              const numMatch = line.match(/^(\d+)\.\s+(.+)$/);
+              if (numMatch) {
+                return (
+                  <div key={lineIdx} className="flex items-start gap-2 pl-1">
+                    <span className="shrink-0 font-mono text-[11px] text-[var(--accent-peach)]">
+                      {numMatch[1]}.
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      {renderInlineMarkdown(numMatch[2])}
+                    </span>
+                  </div>
+                );
+              }
+
+              return <p key={lineIdx}>{renderInlineMarkdown(line)}</p>;
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 const QUICK_PROMPTS = [
@@ -71,7 +182,7 @@ export const CopilotPanel = memo(function CopilotPanel({
     if (!trimmed || loading) return;
 
     const userMsg: CopilotMessage = {
-      id: `u-${Date.now()}`,
+      id: `u-${crypto.randomUUID()}`,
       role: 'user',
       text: trimmed,
     };
@@ -116,7 +227,7 @@ export const CopilotPanel = memo(function CopilotPanel({
       }
 
       const assistantMsg: CopilotMessage = {
-        id: `a-${Date.now()}`,
+        id: `a-${crypto.randomUUID()}`,
         role: 'assistant',
         text: data.reply ?? 'Done.',
         proposedBody: data.proposedBody,
@@ -233,7 +344,7 @@ export const CopilotPanel = memo(function CopilotPanel({
               key={msg.id}
               className="pos-msg-in border-l-2 border-[var(--accent-gold)]/70 pl-3 text-xs text-[var(--ink-primary)]"
             >
-              <p className="whitespace-pre-wrap leading-relaxed">{msg.text}</p>
+              <FormattedCopilotText text={msg.text} />
 
               {msg.proposedBody ? (
                 <div className="mt-2.5 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">

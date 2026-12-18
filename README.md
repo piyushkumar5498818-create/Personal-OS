@@ -3,6 +3,8 @@
 A single-user, local-first command center for **Tasks & Checklists**, **Academic Notes**, **Quick Captures**, and **Google Calendar Agenda** — built to replace scattered notes apps and self-messaging across macOS, Android, and the Web.
 
 > **Live Web App:** [personal-os-ivory-alpha.vercel.app](https://personal-os-ivory-alpha.vercel.app)
+>
+> **Status:** Under Testing & Review — **3 users tested so far** · **Still under active development**
 
 ---
 

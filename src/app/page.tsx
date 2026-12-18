@@ -339,25 +339,28 @@ export default function HomePage() {
     }
 
     function handleKeyDown(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      const sc = settings.shortcuts;
+      const keyLower = e.key.toLowerCase();
+
+      if ((e.metaKey || e.ctrlKey) && keyLower === sc.openPalette) {
         e.preventDefault();
         setPaletteOpen((prev) => !prev);
         return;
       }
 
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+      if ((e.metaKey || e.ctrlKey) && keyLower === sc.toggleLeftRail) {
         e.preventDefault();
         updateSettings({ showLeftRail: !settings.showLeftRail });
         return;
       }
 
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
+      if ((e.metaKey || e.ctrlKey) && keyLower === sc.toggleRightRail) {
         e.preventDefault();
         updateSettings({ showRightRail: !settings.showRightRail });
         return;
       }
 
-      if ((e.metaKey || e.ctrlKey) && e.key === ',') {
+      if ((e.metaKey || e.ctrlKey) && keyLower === sc.openSettings) {
         e.preventDefault();
         setAccessibilityOpen((prev) => !prev);
         return;
@@ -398,16 +401,16 @@ export default function HomePage() {
       }
 
       const key = e.key.toLowerCase();
-      if (key === 'n') {
+      if (key === sc.quickCapture) {
         e.preventDefault();
         focusCapture('quick');
-      } else if (key === 't') {
+      } else if (key === sc.tasksView) {
         e.preventDefault();
         setActiveSection('tasks');
-      } else if (key === 'c') {
+      } else if (key === sc.agendaToggle) {
         e.preventDefault();
         setActiveSection((prev) => (prev === 'agenda' ? 'tasks' : 'agenda'));
-      } else if (e.key === '/') {
+      } else if (key === sc.focusSearch) {
         e.preventDefault();
         searchInputRef.current?.focus();
       }
@@ -422,6 +425,7 @@ export default function HomePage() {
     focusCapture,
     settings.showLeftRail,
     settings.showRightRail,
+    settings.shortcuts,
     updateSettings,
   ]);
 
@@ -1377,6 +1381,8 @@ export default function HomePage() {
             onMouseEnter={handleLeftMouseEnter}
             onMouseLeave={handleLeftMouseLeave}
             onDragStartPane={() => setDraggedPane('left')}
+            paletteKey={settings.shortcuts.openPalette}
+            onOpenPalette={() => setPaletteOpen(true)}
           />
         </div>
 
@@ -1810,6 +1816,8 @@ export default function HomePage() {
           updateSettings({ showRightRail: !settings.showRightRail })
         }
         onOpenAccessibility={() => setAccessibilityOpen(true)}
+        shortcuts={settings.shortcuts}
+        onUpdateShortcuts={(next) => updateSettings({ shortcuts: next })}
       />
 
       <AccessibilityModal

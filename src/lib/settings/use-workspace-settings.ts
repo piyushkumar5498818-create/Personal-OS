@@ -18,6 +18,28 @@ export type DensityMode = 'compact' | 'comfortable' | 'spacious';
 
 export type MainPaneId = 'left' | 'center' | 'right';
 
+export interface ShortcutMap {
+  quickCapture: string;
+  tasksView: string;
+  agendaToggle: string;
+  focusSearch: string;
+  toggleLeftRail: string;
+  toggleRightRail: string;
+  openSettings: string;
+  openPalette: string;
+}
+
+export const DEFAULT_SHORTCUTS: ShortcutMap = {
+  quickCapture: 'n',
+  tasksView: 't',
+  agendaToggle: 'c',
+  focusSearch: '/',
+  toggleLeftRail: 'b',
+  toggleRightRail: 'j',
+  openSettings: ',',
+  openPalette: 'k',
+};
+
 export interface WorkspaceSettings {
   theme: ThemeMode;
   density: DensityMode;
@@ -42,6 +64,7 @@ export interface WorkspaceSettings {
   wordWrap: boolean;
   tabSize: 2 | 4;
   enableAutocomplete: boolean;
+  shortcuts: ShortcutMap;
 }
 
 export const THEME_OPTIONS: ReadonlyArray<{
@@ -136,6 +159,7 @@ export const DEFAULT_SETTINGS: WorkspaceSettings = {
   wordWrap: true,
   tabSize: 2,
   enableAutocomplete: true,
+  shortcuts: DEFAULT_SHORTCUTS,
 };
 
 const STORAGE_KEY = 'personal-os:workspace-settings-v2';
@@ -248,6 +272,40 @@ function normalizeSettings(raw: Partial<WorkspaceSettings>): WorkspaceSettings {
       typeof raw.enableAutocomplete === 'boolean'
         ? raw.enableAutocomplete
         : DEFAULT_SETTINGS.enableAutocomplete,
+    shortcuts: {
+      quickCapture:
+        typeof raw.shortcuts?.quickCapture === 'string' && raw.shortcuts.quickCapture.length === 1
+          ? raw.shortcuts.quickCapture.toLowerCase()
+          : DEFAULT_SHORTCUTS.quickCapture,
+      tasksView:
+        typeof raw.shortcuts?.tasksView === 'string' && raw.shortcuts.tasksView.length === 1
+          ? raw.shortcuts.tasksView.toLowerCase()
+          : DEFAULT_SHORTCUTS.tasksView,
+      agendaToggle:
+        typeof raw.shortcuts?.agendaToggle === 'string' && raw.shortcuts.agendaToggle.length === 1
+          ? raw.shortcuts.agendaToggle.toLowerCase()
+          : DEFAULT_SHORTCUTS.agendaToggle,
+      focusSearch:
+        typeof raw.shortcuts?.focusSearch === 'string' && raw.shortcuts.focusSearch.length === 1
+          ? raw.shortcuts.focusSearch.toLowerCase()
+          : DEFAULT_SHORTCUTS.focusSearch,
+      toggleLeftRail:
+        typeof raw.shortcuts?.toggleLeftRail === 'string' && raw.shortcuts.toggleLeftRail.length === 1
+          ? raw.shortcuts.toggleLeftRail.toLowerCase()
+          : DEFAULT_SHORTCUTS.toggleLeftRail,
+      toggleRightRail:
+        typeof raw.shortcuts?.toggleRightRail === 'string' && raw.shortcuts.toggleRightRail.length === 1
+          ? raw.shortcuts.toggleRightRail.toLowerCase()
+          : DEFAULT_SHORTCUTS.toggleRightRail,
+      openSettings:
+        typeof raw.shortcuts?.openSettings === 'string' && raw.shortcuts.openSettings.length === 1
+          ? raw.shortcuts.openSettings.toLowerCase()
+          : DEFAULT_SHORTCUTS.openSettings,
+      openPalette:
+        typeof raw.shortcuts?.openPalette === 'string' && raw.shortcuts.openPalette.length === 1
+          ? raw.shortcuts.openPalette.toLowerCase()
+          : DEFAULT_SHORTCUTS.openPalette,
+    },
   };
 }
 

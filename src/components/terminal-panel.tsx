@@ -98,6 +98,37 @@ export function TerminalPanel({
         : 'output'
       : tabState.tab;
 
+  function runCloudShellFallback(cmd: string): string {
+    const parts = cmd.trim().split(/\s+/);
+    const bin = (parts[0] ?? '').toLowerCase();
+    if (bin === 'pwd') return '/workspace/personal-os';
+    if (bin === 'whoami') return 'tester';
+    if (bin === 'date') return new Date().toString();
+    if (bin === 'uname') return 'PersonalOS Cloud Sandbox (Browser)';
+    if (bin === 'echo') return cmd.trim().slice(4).trim();
+    if (bin === 'ls') {
+      const files = gitState.workingFiles.length
+        ? gitState.workingFiles
+        : ['README.md', 'main.cpp'];
+      if (parts.some((p) => p.includes('l'))) {
+        return [
+          'drwxr-xr-x  cloud  .git',
+          ...files.map((f) => `-rw-r--r--  cloud  ${f}`),
+        ].join('\n');
+      }
+      return files.join('  ');
+    }
+    if (bin === 'git') {
+      const { nextState, output: gitOut } = runPracticeGitCommand(cmd, gitState);
+      setGitState(nextState);
+      return gitOut;
+    }
+    if (bin === 'help') {
+      return 'Cloud shell commands: help, ls, ls -la, pwd, echo, date, whoami, uname, git <cmd>, clear.\nFor full local zsh access, run on localhost or the macOS .dmg app.';
+    }
+    return `Cloud shell: "${bin}" requires local zsh (available on localhost or macOS .dmg). Type "help" for supported cloud commands.`;
+  }
+
   async function handleRunZsh(e: React.FormEvent) {
     e.preventDefault();
     const cmd = zshCmd.trim();
@@ -105,6 +136,10 @@ export function TerminalPanel({
     setZshCmd('');
     setZshHistIdx(-1);
     setZshHistory((prev) => [cmd, ...prev.slice(0, 49)]);
+    if (cmd.toLowerCase() === 'clear') {
+      setZshLog([]);
+      return;
+    }
     setZshRunning(true);
     try {
       const res = await fetch(apiUrl('/api/terminal/exec'), {
@@ -112,6 +147,18 @@ export function TerminalPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ command: cmd }),
       });
+      if (res.status === 403) {
+        const cloudOut = runCloudShellFallback(cmd);
+        setZshLog((prev) => [
+          ...prev,
+          {
+            id: `${Date.now()}`,
+            cmd,
+            out: cloudOut,
+          },
+        ]);
+        return;
+      }
       const data = (await res.json()) as {
         stdout?: string;
         stderr?: string;

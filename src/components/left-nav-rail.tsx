@@ -25,6 +25,8 @@ interface LeftNavRailProps {
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
   onDragStartPane?: () => void;
+  paletteKey?: string;
+  onOpenPalette?: () => void;
 }
 
 function SectionIcon({ section }: { section: NavSection }) {
@@ -55,6 +57,8 @@ export const LeftNavRail = memo(function LeftNavRail({
   onMouseEnter,
   onMouseLeave,
   onDragStartPane,
+  paletteKey = 'k',
+  onOpenPalette,
 }: LeftNavRailProps) {
   const isFloating = !pinned;
   const isVisible = pinned || hovered;
@@ -154,14 +158,18 @@ export const LeftNavRail = memo(function LeftNavRail({
         </div>
 
         <div className="border-t border-[var(--border-hairline)] p-4 font-mono text-[11px] text-[var(--ink-muted)]">
-          <div className="grid grid-cols-2 gap-y-1.5">
-            <span>N · Quick</span>
-            <span>T · Task</span>
-            <span>Cmd+B · Nav</span>
-            <span>Cmd+J · Cal</span>
-            <span>Cmd+K · Go</span>
-            <span>Cmd+, · Prefs</span>
-          </div>
+          <button
+            type="button"
+            tabIndex={isVisible ? 0 : -1}
+            onClick={() => onOpenPalette?.()}
+            className="w-full rounded-lg border border-transparent px-2 py-1.5 text-left leading-relaxed transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]"
+          >
+            Press{' '}
+            <kbd className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] text-[var(--accent-sage)]">
+              Cmd+{paletteKey.toUpperCase()}
+            </kbd>{' '}
+            to open shortcut utility centre
+          </button>
         </div>
       </div>
     </aside>

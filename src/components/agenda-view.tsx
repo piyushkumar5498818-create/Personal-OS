@@ -277,7 +277,7 @@ export const AgendaView = memo(function AgendaView({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-gap)' }}>
-      <div className="flex flex-wrap items-center justify-between gap-2 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-3">
         <div>
           <h2 className="font-serif text-base font-medium tracking-tight text-[var(--ink-primary)]">
             Today
@@ -293,7 +293,7 @@ export const AgendaView = memo(function AgendaView({
             type="button"
             onClick={onRefreshCalendar}
             disabled={gcalLoading}
-            className="inline-flex h-8 items-center gap-1.5 border border-transparent px-2.5 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-transparent px-3 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 stroke-[1.5] ${
@@ -309,7 +309,7 @@ export const AgendaView = memo(function AgendaView({
             type="button"
             onClick={() => void handleConnectCalendar()}
             disabled={connecting}
-            className="inline-flex h-8 items-center gap-1.5 border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-2.5 text-xs font-medium text-[var(--on-accent)] hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-3 text-xs font-medium text-[var(--on-accent)] hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
           >
             <CalendarPlus className="h-4 w-4 stroke-[1.5]" />
             <span>
@@ -320,7 +320,7 @@ export const AgendaView = memo(function AgendaView({
       </div>
 
       {todayEntries.length === 0 ? (
-        <div className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-8 text-center">
+        <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-8 text-center">
           <p className="font-serif text-base text-[var(--ink-primary)]">
             Clear schedule for today.
           </p>
@@ -329,7 +329,7 @@ export const AgendaView = memo(function AgendaView({
           </p>
         </div>
       ) : (
-        <div className="divide-y divide-[var(--border-hairline)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
+        <div className="divide-y divide-[var(--border-hairline)] overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
           {todayEntries.map((entry) =>
             entry.kind === 'event' ? (
               <div key={entry.key}>{renderEventRow(entry.event, false)}</div>
@@ -352,7 +352,7 @@ export const AgendaView = memo(function AgendaView({
           <h3 className="px-0.5 font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
             Upcoming (+30d window)
           </h3>
-          <div className="divide-y divide-[var(--border-hairline)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
+          <div className="divide-y divide-[var(--border-hairline)] overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
             {upcomingEntries.map((entry) =>
               entry.kind === 'event' ? (
                 <div key={entry.key}>{renderEventRow(entry.event, true)}</div>

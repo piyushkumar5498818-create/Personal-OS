@@ -9,6 +9,8 @@ import {
   CloudOff,
   Command,
   FileText,
+  GitBranch,
+  GripVertical,
   ListChecks,
   LogIn,
   LogOut,
@@ -19,6 +21,7 @@ import {
   RotateCcw,
   Search,
   SlidersHorizontal,
+  Sparkles,
   X,
   Zap,
 } from 'lucide-react';
@@ -26,6 +29,10 @@ import { AccessibilityModal } from '@/components/accessibility-modal';
 import { AgendaView } from '@/components/agenda-view';
 import { AuthModal } from '@/components/auth-modal';
 import { CommandPalette } from '@/components/command-palette';
+import { ErrorBoundary } from '@/components/error-boundary';
+import { ErrorToast } from '@/components/error-toast';
+import { FloatingGemini } from '@/components/floating-gemini';
+import { GitWorkspace } from '@/components/git-workspace';
 import { ItemRow } from '@/components/item-row';
 import { LeftNavRail } from '@/components/left-nav-rail';
 import {
@@ -53,6 +60,17 @@ import {
 } from '@/lib/db/indexeddb';
 import { useLocalFirstSync } from '@/lib/db/use-local-first-sync';
 import {
+  createWorkspaceBackupJson,
+  parseWorkspaceBackupJson,
+} from '@/lib/db/backup';
+import { reportError } from '@/lib/errors/error-bus';
+import {
+  getLinkedProviders,
+  linkGoogleIdentity,
+  startGoogleCalendarOAuth,
+} from '@/lib/gcal/oauth';
+import { useAnimatedPresence } from '@/lib/ui/use-animated-presence';
+import {
   fetchRemoteCalendarEvents,
   syncTaskWithGoogleCalendar,
 } from '@/lib/gcal/client';
@@ -66,6 +84,7 @@ import {
 import { buildNotesImportFromFiles } from '@/lib/items/import-folder';
 import {
   THEME_OPTIONS,
+  type MainPaneId,
   useWorkspaceSettings,
 } from '@/lib/settings/use-workspace-settings';
 import type {
@@ -90,6 +109,8 @@ function MobileNavIcon({ section }: { section: NavSection }) {
       return <Zap className={cls} />;
     case 'notes':
       return <FileText className={cls} />;
+    case 'git':
+      return <GitBranch className={cls} />;
     case 'agenda':
       return <Calendar className={cls} />;
   }
@@ -118,7 +139,11 @@ export default function HomePage() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [accessibilityOpen, setAccessibilityOpen] = useState(false);
+  const [geminiOrbHidden, setGeminiOrbHidden] = useState(false);
+  const [draggedPane, setDraggedPane] = useState<MainPaneId | null>(null);
+  const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const [syncPanelOpen, setSyncPanelOpen] = useState(false);
+  const syncPanelPresence = useAnimatedPresence(syncPanelOpen, 300);
   const [draggingLeft, setDraggingLeft] = useState(false);
   const [draggingRight, setDraggingRight] = useState(false);
   const [hoverLeftOpen, setHoverLeftOpen] = useState(false);
@@ -189,7 +214,30 @@ export default function HomePage() {
     signOut,
   } = useLocalFirstSync(handleDataHydrated);
 
+  useEffect(() => {
+    if (syncError) {
+      reportError('Supabase Sync', syncError);
+    }
+  }, [syncError]);
+
   const [mobileReturnUrl, setMobileReturnUrl] = useState<string | null>(null);
+  const [linkingProfile, setLinkingProfile] = useState(false);
+
+  const linkedProviders = useMemo(() => getLinkedProviders(user), [user]);
+
+  async function handleLinkGoogle(includeCalendar: boolean) {
+    setLinkingProfile(true);
+    try {
+      if (linkedProviders.google && includeCalendar) {
+        await startGoogleCalendarOAuth();
+      } else {
+        await linkGoogleIdentity({ includeCalendar });
+      }
+    } catch (err) {
+      reportError('Profile Linking', err);
+      setLinkingProfile(false);
+    }
+  }
 
   useEffect(() => {
     if (typeof window === 'undefined' || Capacitor.isNativePlatform()) return;
@@ -775,6 +823,7 @@ export default function HomePage() {
       tasks: taskCount,
       quick: quickCount,
       notes: noteCount,
+      git: 0,
       agenda: agendaCount,
     } satisfies Record<NavSection, number>;
   }, [items, calendarEvents]);
@@ -843,9 +892,91 @@ export default function HomePage() {
     void refreshCalendar();
   }, [refreshCalendar]);
 
+  const activeNote = useMemo(
+    () =>
+      activeNoteId
+        ? items.find((i) => i.id === activeNoteId && i.type === 'note') ?? null
+        : null,
+    [activeNoteId, items]
+  );
+
+  const handleApplyCopilotBody = useCallback(
+    (noteId: string, nextBody: string) => {
+      handleUpdateItem(noteId, { body: nextBody });
+    },
+    [handleUpdateItem]
+  );
+
   const handleOpenAuth = useCallback(() => {
     setAuthModalOpen(true);
   }, []);
+
+  const handleSwapMainPane = useCallback(
+    (target: MainPaneId) => {
+      if (!draggedPane || draggedPane === target) {
+        setDraggedPane(null);
+        return;
+      }
+      const nextOrder = [...settings.paneOrder];
+      const fromIdx = nextOrder.indexOf(draggedPane);
+      const toIdx = nextOrder.indexOf(target);
+      if (fromIdx !== -1 && toIdx !== -1) {
+        nextOrder[fromIdx] = target;
+        nextOrder[toIdx] = draggedPane;
+        updateSettings({ paneOrder: nextOrder });
+      }
+      setDraggedPane(null);
+    },
+    [draggedPane, settings.paneOrder, updateSettings]
+  );
+
+  const handleExportBackup = useCallback(() => {
+    const json = createWorkspaceBackupJson(items, folders);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `personal-os-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [folders, items]);
+
+  const handleImportBackup = useCallback(
+    async (file: File) => {
+      const text = await file.text();
+      const { folders: restoredFolders, items: restoredItems } =
+        parseWorkspaceBackupJson(text);
+      const uid = user?.id ?? null;
+      const now = new Date().toISOString();
+
+      const preppedFolders = restoredFolders.map((f) => ({
+        ...f,
+        user_id: uid,
+        updated_at: now,
+        sync_status: 'pending' as const,
+      }));
+      const preppedItems = restoredItems.map((it) => ({
+        ...it,
+        user_id: uid,
+        updated_at: now,
+        sync_status: 'pending' as const,
+      }));
+
+      await persistFoldersAndItemsBulk(preppedFolders, preppedItems);
+      setFolders((prev) => {
+        const map = new Map(prev.map((f) => [f.id, f]));
+        for (const f of preppedFolders) map.set(f.id, f);
+        return Array.from(map.values());
+      });
+      setItems((prev) => {
+        const map = new Map(prev.map((i) => [i.id, i]));
+        for (const i of preppedItems) map.set(i.id, i);
+        return Array.from(map.values());
+      });
+      triggerPush();
+    },
+    [triggerPush, user?.id]
+  );
 
   return (
     <div className="flex h-dvh w-full flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
@@ -916,7 +1047,7 @@ export default function HomePage() {
                   ? `Signed in as ${user.email ?? 'user'}. Click for sync details.`
                   : 'Sign in to enable Supabase cloud sync'
               }
-              className="inline-flex h-8 items-center gap-1.5 border border-transparent px-2.5 font-mono text-[11px] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-transparent px-3 font-mono text-[11px] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
             >
               {syncState === 'synced' ? (
                 <Cloud className="h-4 w-4 stroke-[1.5] text-[var(--accent-sage)]" />
@@ -942,8 +1073,12 @@ export default function HomePage() {
               </span>
             </button>
 
-            {syncPanelOpen && user ? (
-              <div className="fixed top-14 left-3 right-3 z-50 border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 font-mono text-[11px] sm:right-auto sm:w-80 md:absolute md:top-10 md:left-0">
+            {syncPanelPresence.mounted && user ? (
+              <div
+                className={`fixed top-14 left-3 right-3 z-50 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 font-mono text-[11px] sm:right-auto sm:w-80 md:absolute md:top-10 md:left-0 ${
+                  syncPanelPresence.closing ? 'pos-pop-out' : 'pos-pop-in'
+                }`}
+              >
                 <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2">
                   <span className="truncate font-semibold text-[var(--ink-primary)]">
                     {user.email ?? user.id.slice(0, 8)}
@@ -988,24 +1123,86 @@ export default function HomePage() {
                     Full Resync
                   </button>
                 </div>
+
+                <div className="mt-3 border-t border-[var(--border-hairline)] pt-2.5">
+                  <p className="text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
+                    Linked Profiles
+                  </p>
+                  <div className="mt-1.5 space-y-1 text-[11px]">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[var(--ink-primary)]">Email</span>
+                      <span
+                        className={
+                          linkedProviders.email
+                            ? 'text-[var(--accent-sage)]'
+                            : 'text-[var(--ink-muted)]'
+                        }
+                      >
+                        {linkedProviders.email ? 'Linked' : 'Not linked'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[var(--ink-primary)]">Google</span>
+                      <span
+                        className={
+                          linkedProviders.google
+                            ? 'text-[var(--accent-sage)]'
+                            : 'text-[var(--ink-muted)]'
+                        }
+                      >
+                        {linkedProviders.google ? 'Linked' : 'Not linked'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {!linkedProviders.google ? (
+                    <div className="mt-2 flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={linkingProfile}
+                        onClick={() => void handleLinkGoogle(false)}
+                        className="flex-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)] disabled:opacity-50"
+                      >
+                        {linkingProfile ? 'Linking...' : 'Link Google'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={linkingProfile}
+                        onClick={() => void handleLinkGoogle(true)}
+                        className="flex-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)] disabled:opacity-50"
+                      >
+                        Link + Calendar
+                      </button>
+                    </div>
+                  ) : !gcalConnected ? (
+                    <button
+                      type="button"
+                      disabled={linkingProfile}
+                      onClick={() => void handleLinkGoogle(true)}
+                      className="mt-2 w-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)] disabled:opacity-50"
+                    >
+                      {linkingProfile ? 'Connecting...' : 'Connect Google Calendar'}
+                    </button>
+                  ) : null}
+                </div>
               </div>
             ) : null}
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-1 sm:gap-2">
           <button
             type="button"
             tabIndex={settings.showTopBar ? 0 : -1}
             onClick={() => setPaletteOpen(true)}
             aria-label="Search or run command"
-            className="inline-flex h-8 w-8 items-center justify-center border border-transparent text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)] sm:hidden"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-transparent text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)] sm:hidden"
           >
             <Search className="h-4 w-4 stroke-[1.5]" />
           </button>
 
-          <div className="relative hidden items-center sm:flex">
-            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 stroke-[1.5] text-[var(--ink-muted)]" />
+          <div className="relative hidden min-w-0 flex-1 items-center sm:flex">
+            <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 stroke-[1.5] text-[var(--ink-muted)]" />
             <input
               ref={searchInputRef}
               tabIndex={settings.showTopBar ? 0 : -1}
@@ -1014,7 +1211,7 @@ export default function HomePage() {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search (/)"
               aria-label="Search items"
-              className="h-8 w-28 border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-8 pr-6 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:w-40 focus:border-[var(--accent-sage)] focus:outline-none sm:w-48 sm:focus:w-60"
+              className="h-8 w-full rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-8 pr-7 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
             />
             {searchQuery ? (
               <button
@@ -1031,14 +1228,28 @@ export default function HomePage() {
           <button
             type="button"
             tabIndex={settings.showTopBar ? 0 : -1}
-            onClick={cycleTheme}
+            onClick={(e) => cycleTheme({ clientX: e.clientX, clientY: e.clientY })}
             aria-label="Cycle color theme"
-            title="Cycle theme: Evening / Paper / Aura / Jellyfish"
-            className="inline-flex h-8 items-center gap-1.5 border border-transparent px-2.5 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+            title="Cycle theme (radial transition)"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-transparent px-3 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
           >
             <Palette className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-peach)]" />
             <span className="hidden sm:inline">{currentThemeLabel}</span>
           </button>
+
+          {geminiOrbHidden ? (
+            <button
+              type="button"
+              tabIndex={settings.showTopBar ? 0 : -1}
+              onClick={() => setGeminiOrbHidden(false)}
+              aria-label="Restore floating Gemini AI button"
+              title="Show floating Gemini AI"
+              className="inline-flex h-8 items-center gap-1 rounded-full border border-[var(--accent-gold)]/50 bg-[var(--bg-surface)] px-2.5 font-mono text-[11px] text-[var(--accent-gold)] transition-colors hover:border-[var(--accent-gold)]"
+            >
+              <Sparkles className="h-3.5 w-3.5 stroke-[1.5]" />
+              <span className="hidden sm:inline">Gemini AI</span>
+            </button>
+          ) : null}
 
           <button
             type="button"
@@ -1091,7 +1302,7 @@ export default function HomePage() {
                 type="button"
                 tabIndex={settings.showTopBar ? 0 : -1}
                 onClick={() => setAuthModalOpen(true)}
-                className="inline-flex h-8 items-center gap-1.5 border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-2.5 text-xs font-medium text-[var(--on-accent)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-3 text-xs font-medium text-[var(--on-accent)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
               >
                 <LogIn className="h-4 w-4 stroke-[1.5]" />
                 <span>Sign in</span>
@@ -1146,33 +1357,55 @@ export default function HomePage() {
         ) : null}
 
         {/* Pane 1 (Tablet & Desktop >=768px): Resizable, Hover-Bubble & Pinnable Left Nav Rail */}
-        <LeftNavRail
-          activeSection={activeSection}
-          counts={sectionCounts}
-          pinned={settings.showLeftRail}
-          hovered={hoverLeftOpen}
-          width={settings.leftRailWidth}
-          dragging={draggingLeft}
-          onSelectSection={handleLeftSelectSection}
-          onTogglePin={handleLeftTogglePin}
-          onMouseEnter={handleLeftMouseEnter}
-          onMouseLeave={handleLeftMouseLeave}
-        />
+        <div
+          style={{ order: settings.paneOrder.indexOf('left') * 2 }}
+          onDragOver={(e) => {
+            if (draggedPane && draggedPane !== 'left') e.preventDefault();
+          }}
+          onDrop={() => handleSwapMainPane('left')}
+          className="flex shrink-0"
+        >
+          <LeftNavRail
+            activeSection={activeSection}
+            counts={sectionCounts}
+            pinned={settings.showLeftRail}
+            hovered={hoverLeftOpen}
+            width={settings.leftRailWidth}
+            dragging={draggingLeft}
+            onSelectSection={handleLeftSelectSection}
+            onTogglePin={handleLeftTogglePin}
+            onMouseEnter={handleLeftMouseEnter}
+            onMouseLeave={handleLeftMouseLeave}
+            onDragStartPane={() => setDraggedPane('left')}
+          />
+        </div>
 
         {settings.showLeftRail ? (
-          <ResizeHandle
-            label="Resize left navigation rail"
-            value={settings.leftRailWidth}
-            min={180}
-            max={380}
-            direction="grow-right"
-            onChange={(next) => updateSettings({ leftRailWidth: next })}
-            onDraggingChange={setDraggingLeft}
-          />
+          <div
+            style={{ order: settings.paneOrder.indexOf('left') * 2 + 1 }}
+            className="hidden md:flex"
+          >
+            <ResizeHandle
+              label="Resize left navigation rail"
+              value={settings.leftRailWidth}
+              min={180}
+              max={380}
+              direction="grow-right"
+              onChange={(next) => updateSettings({ leftRailWidth: next })}
+              onDraggingChange={setDraggingLeft}
+            />
+          </div>
         ) : null}
 
         {/* Pane 2: Center Workspace (flex-1) */}
-        <main className="flex min-w-0 flex-1 flex-col [contain:layout_style]">
+        <main
+          style={{ order: settings.paneOrder.indexOf('center') * 2 }}
+          onDragOver={(e) => {
+            if (draggedPane && draggedPane !== 'center') e.preventDefault();
+          }}
+          onDrop={() => handleSwapMainPane('center')}
+          className="flex min-w-0 flex-1 flex-col [contain:layout_style]"
+        >
           {/* Desktop Quick Capture header (for Quick Notes); Mobile Bottom Thumb-Zone Nav */}
           <section
             style={{ padding: activeSection === 'quick' ? 'var(--space-panel)' : undefined }}
@@ -1210,7 +1443,7 @@ export default function HomePage() {
             {/* Mobile (<768px) Thumb-Zone 4-Section Navigation */}
             <nav
               aria-label="Mobile sections"
-              className={`grid grid-cols-4 gap-1.5 md:hidden ${
+              className={`grid grid-cols-5 gap-1 md:hidden ${
                 activeSection === 'quick' ? 'mt-2.5' : ''
               }`}
             >
@@ -1269,6 +1502,21 @@ export default function HomePage() {
               </div>
             ) : null}
 
+            <ErrorBoundary
+              key={activeSection}
+              paneName={
+                activeSection === 'notes'
+                  ? 'Notes Workspace'
+                  : activeSection === 'quick'
+                    ? 'Quick Notes'
+                    : activeSection === 'git'
+                      ? 'Practice Git'
+                      : activeSection === 'agenda'
+                        ? 'Agenda'
+                        : 'Tasks Workspace'
+              }
+            >
+            <div key={activeSection} className="pos-flow-in h-full min-h-0">
             {activeSection === 'notes' ? (
               <NotesWorkspace
                 notes={notesList}
@@ -1279,9 +1527,17 @@ export default function HomePage() {
                 onToggleNavigator={() =>
                   updateSettings({ showNavigator: !settings.showNavigator })
                 }
+                navigatorSide={settings.navigatorSide}
+                onNavigatorSideChange={(side) =>
+                  updateSettings({ navigatorSide: side })
+                }
                 explorerWidth={settings.explorerWidth}
                 onExplorerWidthChange={(width) =>
                   updateSettings({ explorerWidth: width })
+                }
+                navigatorSplitHeight={settings.navigatorSplitHeight}
+                onNavigatorSplitHeightChange={(height) =>
+                  updateSettings({ navigatorSplitHeight: height })
                 }
                 htmlSplitWidth={settings.htmlSplitWidth}
                 onHtmlSplitWidthChange={(width) =>
@@ -1300,6 +1556,12 @@ export default function HomePage() {
                 onRenameFolder={handleRenameFolder}
                 onDeleteFolder={handleDeleteFolder}
                 onImportDirectory={handleImportNotesDirectory}
+                onActiveNoteChange={setActiveNoteId}
+                autoSave={settings.autoSave}
+                showLineNumbers={settings.showLineNumbers}
+                wordWrap={settings.wordWrap}
+                tabSize={settings.tabSize}
+                enableAutocomplete={settings.enableAutocomplete}
               />
             ) : activeSection === 'quick' ? (
               <div
@@ -1336,6 +1598,8 @@ export default function HomePage() {
                   </div>
                 )}
               </div>
+            ) : activeSection === 'git' ? (
+              <GitWorkspace />
             ) : activeSection === 'agenda' ? (
               <>
                 <div
@@ -1367,6 +1631,10 @@ export default function HomePage() {
                     onToggleNavigator={() =>
                       updateSettings({ showNavigator: !settings.showNavigator })
                     }
+                    navigatorSide={settings.navigatorSide}
+                    onNavigatorSideChange={(side) =>
+                      updateSettings({ navigatorSide: side })
+                    }
                     explorerWidth={settings.explorerWidth}
                     onExplorerWidthChange={(width) =>
                       updateSettings({ explorerWidth: width })
@@ -1394,6 +1662,10 @@ export default function HomePage() {
                 onToggleNavigator={() =>
                   updateSettings({ showNavigator: !settings.showNavigator })
                 }
+                navigatorSide={settings.navigatorSide}
+                onNavigatorSideChange={(side) =>
+                  updateSettings({ navigatorSide: side })
+                }
                 explorerWidth={settings.explorerWidth}
                 onExplorerWidthChange={(width) =>
                   updateSettings({ explorerWidth: width })
@@ -1410,20 +1682,27 @@ export default function HomePage() {
                 onClearCompleted={handleClearCompleted}
               />
             )}
+            </div>
+            </ErrorBoundary>
           </section>
         </main>
 
         {settings.showRightRail ? (
-          <ResizeHandle
-            label="Resize right agenda rail"
-            value={settings.rightRailWidth}
-            min={260}
-            max={560}
-            direction="grow-left"
-            onChange={(next) => updateSettings({ rightRailWidth: next })}
-            onDraggingChange={setDraggingRight}
+          <div
+            style={{ order: settings.paneOrder.indexOf('right') * 2 - 1 }}
             className="hidden min-[1200px]:flex"
-          />
+          >
+            <ResizeHandle
+              label="Resize right agenda rail"
+              value={settings.rightRailWidth}
+              min={260}
+              max={560}
+              direction="grow-left"
+              onChange={(next) => updateSettings({ rightRailWidth: next })}
+              onDraggingChange={setDraggingRight}
+              className="hidden min-[1200px]:flex"
+            />
+          </div>
         ) : null}
 
         {/* Right hover hot-zone when auto-hidden */}
@@ -1436,10 +1715,14 @@ export default function HomePage() {
           />
         ) : null}
 
-        {/* Pane 3 (Desktop >=1200px): Resizable, Hover-Bubble & Pinnable Right Agenda Rail */}
+        {/* Pane 3 (Desktop >=1200px): Resizable, Draggable & Pinnable Right Agenda Rail */}
         <aside
           aria-label="Google Calendar agenda"
           aria-hidden={!settings.showRightRail && !hoverRightOpen}
+          onDragOver={(e) => {
+            if (draggedPane && draggedPane !== 'right') e.preventDefault();
+          }}
+          onDrop={() => handleSwapMainPane('right')}
           onMouseEnter={() => scheduleHoverRight(true)}
           onMouseLeave={() => scheduleHoverRight(false)}
           onClick={() => {
@@ -1448,7 +1731,13 @@ export default function HomePage() {
               setHoverRightOpen(false);
             }
           }}
-          style={{ width: `${settings.rightRailWidth}px` }}
+          style={{
+            order: settings.paneOrder.indexOf('right') * 2,
+            width:
+              settings.showRightRail || hoverRightOpen
+                ? `${settings.rightRailWidth}px`
+                : '0px',
+          }}
           className={`${
             !settings.showRightRail
               ? 'fixed top-13 right-0 bottom-0 z-40 will-change-[transform,opacity]'
@@ -1456,69 +1745,98 @@ export default function HomePage() {
           } hidden flex-col overflow-hidden bg-[var(--bg-canvas)] min-[1200px]:flex ${
             settings.showRightRail || hoverRightOpen
               ? 'border-l border-[var(--border-hairline)] opacity-100 translate-x-0'
-              : 'pointer-events-none border-l-0 opacity-0 translate-x-full'
+              : 'pointer-events-none border-l-0 opacity-0 translate-x-4'
           } ${
-            draggingRight || settings.showRightRail
+            draggingRight
               ? 'transition-none'
-              : 'transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]'
+              : 'transition-[width,transform,opacity] duration-[360ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
           }`}
         >
           <div
-            style={{
-              width: `${settings.rightRailWidth}px`,
-              padding: 'var(--space-panel)',
-            }}
-            className="min-h-0 flex-1 overflow-y-auto"
+            style={{ width: `${settings.rightRailWidth}px` }}
+            className="flex min-h-0 flex-1 flex-col"
           >
-            <AgendaView
-              items={items}
-              nowMs={nowMs}
-              calendarEvents={calendarEvents}
-              gcalConnected={gcalConnected}
-              gcalLoading={gcalLoading}
-              isSignedIn={Boolean(user)}
-              searchQuery={searchQuery}
-              onRefreshCalendar={handleRefreshCalendar}
-              onOpenAuth={handleOpenAuth}
-              onToggleComplete={handleToggleComplete}
-              onUpdate={handleUpdateItem}
-              onDelete={handleSoftDelete}
-            />
+            <div
+              draggable
+              onDragStart={() => setDraggedPane('right')}
+              title="Drag Agenda rail to rearrange"
+              className="flex shrink-0 cursor-grab items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 active:cursor-grabbing"
+            >
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
+                <GripVertical className="h-3 w-3 stroke-[1.5] opacity-60" />
+                <Calendar className="h-3 w-3 stroke-[1.5] text-[var(--accent-sage)]" />
+                <span>Agenda</span>
+              </span>
+            </div>
+
+            <div
+              style={{ padding: 'var(--space-panel)' }}
+              className="min-h-0 flex-1 overflow-y-auto"
+            >
+              <ErrorBoundary paneName="Agenda Rail">
+                <AgendaView
+                  items={items}
+                  nowMs={nowMs}
+                  calendarEvents={calendarEvents}
+                  gcalConnected={gcalConnected}
+                  gcalLoading={gcalLoading}
+                  isSignedIn={Boolean(user)}
+                  searchQuery={searchQuery}
+                  onRefreshCalendar={handleRefreshCalendar}
+                  onOpenAuth={handleOpenAuth}
+                  onToggleComplete={handleToggleComplete}
+                  onUpdate={handleUpdateItem}
+                  onDelete={handleSoftDelete}
+                />
+              </ErrorBoundary>
+            </div>
           </div>
         </aside>
       </div>
 
-      {paletteOpen ? (
-        <CommandPalette
-          items={items}
-          onClose={() => setPaletteOpen(false)}
-          onStartCapture={focusCapture}
-          onSelectSection={handleSelectSection}
-          onToggleComplete={handleToggleComplete}
-          onSetSearch={setSearchQuery}
-          onToggleTheme={cycleTheme}
-          onToggleLeftRail={() =>
-            updateSettings({ showLeftRail: !settings.showLeftRail })
-          }
-          onToggleRightRail={() =>
-            updateSettings({ showRightRail: !settings.showRightRail })
-          }
-          onOpenAccessibility={() => setAccessibilityOpen(true)}
-        />
-      ) : null}
+      <CommandPalette
+        open={paletteOpen}
+        items={items}
+        onClose={() => setPaletteOpen(false)}
+        onStartCapture={focusCapture}
+        onSelectSection={handleSelectSection}
+        onToggleComplete={handleToggleComplete}
+        onSetSearch={setSearchQuery}
+        onToggleTheme={cycleTheme}
+        onToggleLeftRail={() =>
+          updateSettings({ showLeftRail: !settings.showLeftRail })
+        }
+        onToggleRightRail={() =>
+          updateSettings({ showRightRail: !settings.showRightRail })
+        }
+        onOpenAccessibility={() => setAccessibilityOpen(true)}
+      />
 
-      {accessibilityOpen ? (
-        <AccessibilityModal
-          settings={settings}
-          onUpdate={updateSettings}
-          onResetLayout={resetLayout}
-          onClose={() => setAccessibilityOpen(false)}
-        />
-      ) : null}
+      <AccessibilityModal
+        open={accessibilityOpen}
+        settings={settings}
+        onUpdate={updateSettings}
+        onResetLayout={resetLayout}
+        onExportBackup={handleExportBackup}
+        onImportBackup={handleImportBackup}
+        onClose={() => setAccessibilityOpen(false)}
+      />
 
-      {authModalOpen ? (
-        <AuthModal onClose={() => setAuthModalOpen(false)} />
-      ) : null}
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+      />
+
+      <FloatingGemini
+        items={items}
+        folders={folders}
+        activeNote={activeNote}
+        onApplyNoteBody={handleApplyCopilotBody}
+        hidden={geminiOrbHidden}
+        onHideChange={setGeminiOrbHidden}
+      />
+
+      <ErrorToast />
     </div>
   );
 }

@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   Columns2,
   FilePlus,
   FileText,
@@ -22,6 +23,7 @@ import {
 } from '@/components/terminal-panel';
 import { formatTimestamp } from '@/lib/items/constants';
 import { buildFolderPath, type FolderSelection } from '@/lib/items/folders';
+import { useAnimatedPresence } from '@/lib/ui/use-animated-presence';
 import type { Folder, Item } from '@/lib/types/item';
 
 export interface NotesImportSummary {
@@ -41,8 +43,12 @@ interface NotesWorkspaceProps {
   searchQuery: string;
   showNavigator: boolean;
   onToggleNavigator: () => void;
+  navigatorSide?: 'left' | 'right';
+  onNavigatorSideChange?: (side: 'left' | 'right') => void;
   explorerWidth: number;
   onExplorerWidthChange: (width: number) => void;
+  navigatorSplitHeight?: number;
+  onNavigatorSplitHeightChange?: (height: number) => void;
   htmlSplitWidth: number;
   onHtmlSplitWidthChange: (width: number) => void;
   terminalHeight: number;
@@ -60,6 +66,12 @@ interface NotesWorkspaceProps {
     files: FileList,
     targetParentId: string | null
   ) => Promise<NotesImportSummary>;
+  onActiveNoteChange?: (noteId: string | null) => void;
+  autoSave?: boolean;
+  showLineNumbers?: boolean;
+  wordWrap?: boolean;
+  tabSize?: 2 | 4;
+  enableAutocomplete?: boolean;
 }
 
 export function NotesWorkspace({
@@ -69,8 +81,12 @@ export function NotesWorkspace({
   searchQuery,
   showNavigator,
   onToggleNavigator,
+  navigatorSide = 'left',
+  onNavigatorSideChange,
   explorerWidth,
   onExplorerWidthChange,
+  navigatorSplitHeight = 240,
+  onNavigatorSplitHeightChange,
   htmlSplitWidth,
   onHtmlSplitWidthChange,
   terminalHeight,
@@ -82,11 +98,23 @@ export function NotesWorkspace({
   onRenameFolder,
   onDeleteFolder,
   onImportDirectory,
+  onActiveNoteChange,
+  autoSave = true,
+  showLineNumbers = true,
+  wordWrap = true,
+  tabSize = 2,
+  enableAutocomplete = true,
 }: NotesWorkspaceProps) {
   const [selectedFolder, setSelectedFolder] = useState<FolderSelection>('all');
   const [openNoteIds, setOpenNoteIds] = useState<string[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [mobileView, setMobileView] = useState<'folders' | 'list'>('folders');
+  const [mobileEditorTab, setMobileEditorTab] = useState<
+    'note' | 'terminal' | 'preview'
+  >('note');
+  const [draggingNavPane, setDraggingNavPane] = useState(false);
+  const navigatorPresence = useAnimatedPresence(showNavigator, 320);
   const [importing, setImporting] = useState(false);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [visibleLimit, setVisibleLimit] = useState(60);
@@ -214,6 +242,10 @@ export function NotesWorkspace({
     openNoteTab(created.id);
   }
 
+  useEffect(() => {
+    onActiveNoteChange?.(activeNote?.id ?? null);
+  }, [activeNote?.id, onActiveNoteChange]);
+
   async function handleImport(files: FileList, targetParentId: string | null) {
     setImporting(true);
     setImportStatus(null);
@@ -251,43 +283,133 @@ export function NotesWorkspace({
     window.addEventListener('pointerup', onUp);
   }
 
+  function handleNavigatorSplitDrag(e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = navigatorSplitHeight;
+
+    function onMove(ev: PointerEvent) {
+      const delta = ev.clientY - startY;
+      onNavigatorSplitHeightChange?.(
+        Math.min(480, Math.max(120, Math.round(startH + delta)))
+      );
+    }
+    function onUp() {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    }
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+
   return (
-    <div className="flex h-full min-h-0 flex-col md:flex-row">
+    <div
+      className={`flex h-full min-h-0 flex-col gap-2 p-1.5 md:p-2.5 ${
+        navigatorSide === 'right' ? 'md:flex-row-reverse' : 'md:flex-row'
+      }`}
+    >
       {/* Hideable & Resizable Navigator + Notes List */}
-      {showNavigator ? (
+      {navigatorPresence.mounted ? (
         <>
           <div
-            style={
-              { '--explorer-w': `${explorerWidth}px` } as React.CSSProperties
-            }
-            className="flex min-h-0 flex-1 w-full flex-col border-[var(--border-hairline)] md:flex-none md:w-[var(--explorer-w)] md:shrink-0 md:border-r"
-          >
-            <FolderTree
-              section="notes"
-              folders={noteFolders}
-              items={notes}
-              selectedFolder={selectedFolder}
-              onSelectFolder={(sel) => {
-                setSelectedFolder(sel);
-                setVisibleLimit(60);
-              }}
-              onCreateFolder={onCreateFolder}
-              onRenameFolder={onRenameFolder}
-              onDeleteFolder={(folderId) => {
-                if (selectedFolder === folderId) {
-                  setSelectedFolder('all');
-                }
-                onDeleteFolder(folderId);
-              }}
-              onCreateItemInFolder={handleCreateNoteInFolder}
-              onImportDirectory={(files, targetParentId) =>
-                void handleImport(files, targetParentId)
+            onDragOver={(e) => {
+              if (draggingNavPane) e.preventDefault();
+            }}
+            onDrop={() => {
+              if (draggingNavPane) {
+                setDraggingNavPane(false);
               }
-              importing={importing}
-              compact={explorerWidth < 255}
-              onHideNavigator={onToggleNavigator}
-              itemNoun="Note"
-            />
+            }}
+            style={
+              {
+                '--explorer-w': navigatorPresence.closing
+                  ? '0px'
+                  : `${explorerWidth}px`,
+              } as React.CSSProperties
+            }
+            className={`flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-2xl border bg-[var(--bg-surface)]/45 transition-[width,transform,opacity,border-color] duration-[340ms] ease-[cubic-bezier(0.22,1,0.36,1)] md:w-[var(--explorer-w)] md:flex-none md:shrink-0 ${
+              navigatorPresence.closing
+                ? 'pointer-events-none border-transparent opacity-0 ' +
+                  (navigatorSide === 'right' ? 'translate-x-5' : '-translate-x-5')
+                : 'border-[var(--border-hairline)] opacity-100 translate-x-0'
+            }`}
+          >
+            {/* Mobile-only 2-tab switcher: Folders vs Notes list (no stacked clutter) */}
+            <div className="flex shrink-0 items-center border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] md:hidden">
+              <button
+                type="button"
+                onClick={() => setMobileView('folders')}
+                className={`flex-1 py-2.5 font-mono text-xs font-medium transition-colors ${
+                  mobileView === 'folders'
+                    ? 'border-b-2 border-[var(--accent-sage)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]'
+                    : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                Folders
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileView('list')}
+                className={`flex-1 py-2.5 font-mono text-xs font-medium transition-colors ${
+                  mobileView === 'list'
+                    ? 'border-b-2 border-[var(--accent-sage)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]'
+                    : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                Notes ({visibleNotes.length})
+              </button>
+            </div>
+
+            <div
+              className={
+                mobileView === 'folders'
+                  ? 'flex min-h-0 flex-1 flex-col md:block md:flex-none'
+                  : 'hidden md:block'
+              }
+            >
+              <FolderTree
+                section="notes"
+                folders={noteFolders}
+                items={notes}
+                selectedFolder={selectedFolder}
+                onSelectFolder={(sel) => {
+                  setSelectedFolder(sel);
+                  setVisibleLimit(60);
+                  setMobileView('list');
+                }}
+                onCreateFolder={onCreateFolder}
+                onRenameFolder={onRenameFolder}
+                onDeleteFolder={(folderId) => {
+                  if (selectedFolder === folderId) {
+                    setSelectedFolder('all');
+                  }
+                  onDeleteFolder(folderId);
+                }}
+                onCreateItemInFolder={handleCreateNoteInFolder}
+                onImportDirectory={(files, targetParentId) =>
+                  void handleImport(files, targetParentId)
+                }
+                importing={importing}
+                compact={explorerWidth < 255}
+                fullHeightMobile
+                desktopHeight={navigatorSplitHeight}
+                onHideNavigator={onToggleNavigator}
+                onDragStartNavigator={() => setDraggingNavPane(true)}
+                itemNoun="Note"
+              />
+            </div>
+
+            {onNavigatorSplitHeightChange ? (
+              <div
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="Resize Navigator folders and notes list"
+                onPointerDown={handleNavigatorSplitDrag}
+                className="hidden h-[6px] shrink-0 cursor-row-resize items-center justify-center md:flex"
+              >
+                <span className="h-[2px] w-10 rounded-full bg-[var(--border-hairline)] transition-colors hover:bg-[var(--accent-sage)]" />
+              </div>
+            ) : null}
 
             {importStatus ? (
               <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 font-mono text-[11px] text-[var(--accent-sage)]">
@@ -303,20 +425,48 @@ export function NotesWorkspace({
               </div>
             ) : null}
 
-            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-3 py-1.5">
-              <span className="truncate font-mono text-[11px] text-[var(--ink-muted)]">
-                {selectedFolder === 'all'
-                  ? 'All Notes'
-                  : selectedFolder === 'root'
-                    ? 'Root Directory'
-                    : folderPathMap.get(selectedFolder) ?? 'Folder'}
-              </span>
-              <span className="shrink-0 font-mono text-[11px] text-[var(--ink-muted)]">
-                {visibleNotes.length}
-              </span>
+            <div
+              className={`${
+                mobileView === 'list' ? 'flex' : 'hidden md:flex'
+              } items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-3 py-1.5`}
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMobileView('folders')}
+                  className="inline-flex h-7 shrink-0 items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 font-mono text-[11px] text-[var(--ink-primary)] md:hidden"
+                >
+                  <ArrowLeft className="h-3 w-3 stroke-[1.5]" />
+                  <span>Folders</span>
+                </button>
+                <span className="truncate font-mono text-[11px] text-[var(--ink-muted)]">
+                  {selectedFolder === 'all'
+                    ? 'All Notes'
+                    : selectedFolder === 'root'
+                      ? 'Root Directory'
+                      : folderPathMap.get(selectedFolder) ?? 'Folder'}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                  {visibleNotes.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleCreateNoteInFolder(targetCreateFolderId)}
+                  className="inline-flex h-7 items-center gap-1 border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-2 font-mono text-[11px] text-[var(--on-accent)] md:hidden"
+                >
+                  <FilePlus className="h-3 w-3 stroke-[1.5]" />
+                  <span>New</span>
+                </button>
+              </div>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-[var(--border-hairline)]">
+            <div
+              className={`${
+                mobileView === 'list' ? 'block' : 'hidden md:block'
+              } min-h-0 flex-1 overflow-y-auto divide-y divide-[var(--border-hairline)]`}
+            >
               {visibleNotes.length === 0 ? (
                 <div className="px-4 py-8 text-center">
                   <p className="font-serif text-sm text-[var(--ink-primary)]">
@@ -382,19 +532,34 @@ export function NotesWorkspace({
             </div>
           </div>
 
-          <ResizeHandle
-            label="Resize Notes navigator"
-            value={explorerWidth}
-            min={160}
-            max={440}
-            direction="grow-right"
-            onChange={onExplorerWidthChange}
-          />
+          {showNavigator ? (
+            <ResizeHandle
+              label="Resize Notes navigator"
+              value={explorerWidth}
+              min={160}
+              max={440}
+              direction={navigatorSide === 'right' ? 'grow-left' : 'grow-right'}
+              onChange={onExplorerWidthChange}
+            />
+          ) : null}
         </>
       ) : null}
 
       {/* Desktop VS Code Tabs + Editor + Split HTML Preview + Terminal */}
-      <div className="hidden min-w-0 flex-1 flex-col md:flex">
+      <div
+        onDragOver={(e) => {
+          if (draggingNavPane) e.preventDefault();
+        }}
+        onDrop={() => {
+          if (draggingNavPane) {
+            setDraggingNavPane(false);
+            onNavigatorSideChange?.(
+              navigatorSide === 'left' ? 'right' : 'left'
+            );
+          }
+        }}
+        className="hidden min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/30 md:flex"
+      >
         {/* VS Code Tab Bar */}
         <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
           <div className="flex min-w-0 flex-1 items-center overflow-x-auto">
@@ -589,6 +754,11 @@ export function NotesWorkspace({
                   userId={userId}
                   folders={noteFolders}
                   stdinText={stdinText}
+                  autoSave={autoSave}
+                  showLineNumbers={showLineNumbers}
+                  wordWrap={wordWrap}
+                  tabSize={tabSize}
+                  enableAutocomplete={enableAutocomplete}
                   onUpdate={onUpdateNote}
                   onDelete={(target) => {
                     onDeleteNote(target);
@@ -728,49 +898,142 @@ export function NotesWorkspace({
         </div>
       </div>
 
-      {/* Mobile Full-Height Sheet Note Editor */}
+      {/* Mobile Full-Height Windowed Note Editor / Terminal / Preview */}
       {mobileSheetOpen && activeNote ? (
-        <div className="fixed inset-0 z-40 flex flex-col bg-[var(--bg-canvas)] md:hidden">
-          <div className="min-h-0 flex-1">
-            <NoteEditor
-              key={activeNote.id}
-              note={activeNote}
-              userId={userId}
-              folders={noteFolders}
-              stdinText={stdinText}
-              onUpdate={onUpdateNote}
-              onDelete={(target) => {
-                onDeleteNote(target);
-                setMobileSheetOpen(false);
-                closeNoteTab(target.id);
-              }}
-              onBackMobile={() => setMobileSheetOpen(false)}
-              onTerminalStart={() => {
-                setTerminalRunning(true);
-                setTerminalVisible(true);
-              }}
-              onTerminalResult={(res) => {
-                setTerminalRunning(false);
-                setTerminalOutput(res);
-                setTerminalVisible(true);
-              }}
-              onToggleTerminal={() => setTerminalVisible((prev) => !prev)}
-            />
-          </div>
-          {terminalVisible ? (
-            <div className="h-48 shrink-0 border-t border-[var(--border-hairline)]">
+        <div className="fixed inset-0 z-40 flex flex-col bg-[var(--bg-canvas)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:hidden">
+          {terminalVisible || htmlPreview ? (
+            <div className="flex shrink-0 items-center border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2">
+              <button
+                type="button"
+                onClick={() => setMobileEditorTab('note')}
+                className={`px-3 py-2 font-mono text-xs transition-colors ${
+                  mobileEditorTab === 'note'
+                    ? 'border-b-2 border-[var(--accent-sage)] text-[var(--ink-primary)]'
+                    : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                Note
+              </button>
+              {terminalVisible ? (
+                <button
+                  type="button"
+                  onClick={() => setMobileEditorTab('terminal')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 font-mono text-xs transition-colors ${
+                    mobileEditorTab === 'terminal'
+                      ? 'border-b-2 border-[var(--accent-sage)] text-[var(--ink-primary)]'
+                      : 'text-[var(--ink-muted)]'
+                  }`}
+                >
+                  <Terminal className="h-3 w-3 stroke-[1.5]" />
+                  <span>{terminalRunning ? 'Running...' : 'Terminal'}</span>
+                </button>
+              ) : null}
+              {htmlPreview ? (
+                <button
+                  type="button"
+                  onClick={() => setMobileEditorTab('preview')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 font-mono text-xs transition-colors ${
+                    mobileEditorTab === 'preview'
+                      ? 'border-b-2 border-[var(--accent-sage)] text-[var(--ink-primary)]'
+                      : 'text-[var(--ink-muted)]'
+                  }`}
+                >
+                  <Globe className="h-3 w-3 stroke-[1.5]" />
+                  <span>Preview</span>
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {mobileEditorTab === 'terminal' && terminalVisible ? (
+            <div className="min-h-0 flex-1">
               <TerminalPanel
                 output={terminalOutput}
                 running={terminalRunning}
                 stdinText={stdinText}
                 onStdinChange={setStdinText}
                 onClear={() => setTerminalOutput(null)}
-                mode="docked"
-                onToggleMode={() => setTerminalVisible(false)}
-                onClose={() => setTerminalVisible(false)}
+                mode="tab"
+                onToggleMode={() => setMobileEditorTab('note')}
+                onClose={() => {
+                  setTerminalVisible(false);
+                  setMobileEditorTab('note');
+                }}
               />
             </div>
-          ) : null}
+          ) : mobileEditorTab === 'preview' && htmlPreview ? (
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-xs">
+                <span className="truncate text-[var(--ink-primary)]">
+                  {htmlPreview.title}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHtmlPreview(null);
+                    setMobileEditorTab('note');
+                  }}
+                  className="inline-flex h-7 items-center gap-1 border border-[var(--border-hairline)] px-2 text-[11px] text-[var(--ink-muted)]"
+                >
+                  <X className="h-3 w-3 stroke-[1.5]" />
+                  <span>Close</span>
+                </button>
+              </div>
+              <iframe
+                title={htmlPreview.title}
+                sandbox="allow-scripts"
+                srcDoc={htmlPreview.srcDoc}
+                className="min-h-0 flex-1 w-full bg-white"
+              />
+            </div>
+          ) : (
+            <div className="min-h-0 flex-1">
+              <NoteEditor
+                key={activeNote.id}
+                note={activeNote}
+                userId={userId}
+                folders={noteFolders}
+                stdinText={stdinText}
+                autoSave={autoSave}
+                showLineNumbers={showLineNumbers}
+                wordWrap={wordWrap}
+                tabSize={tabSize}
+                enableAutocomplete={enableAutocomplete}
+                onUpdate={onUpdateNote}
+                onDelete={(target) => {
+                  onDeleteNote(target);
+                  setMobileSheetOpen(false);
+                  closeNoteTab(target.id);
+                }}
+                onBackMobile={() => {
+                  setMobileSheetOpen(false);
+                  setMobileEditorTab('note');
+                }}
+                onOpenHtmlPreview={(payload) => {
+                  setHtmlPreview(payload);
+                  setMobileEditorTab('preview');
+                }}
+                onTerminalStart={() => {
+                  setTerminalRunning(true);
+                  setTerminalVisible(true);
+                  setMobileEditorTab('terminal');
+                }}
+                onTerminalResult={(res) => {
+                  setTerminalRunning(false);
+                  setTerminalOutput(res);
+                  setTerminalVisible(true);
+                  setMobileEditorTab('terminal');
+                }}
+                onToggleTerminal={() => {
+                  setTerminalVisible((prev) => {
+                    const next = !prev;
+                    setMobileEditorTab(next ? 'terminal' : 'note');
+                    return next;
+                  });
+                }}
+              />
+            </div>
+          )}
         </div>
       ) : null}
     </div>

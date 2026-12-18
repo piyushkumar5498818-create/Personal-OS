@@ -4,12 +4,15 @@ import { useState } from 'react';
 import { Calendar, Check, LogIn, Mail, X } from 'lucide-react';
 import { getAuthCallbackRedirectUrl, startGoogleOAuth } from '@/lib/gcal/oauth';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
+import { useAnimatedPresence } from '@/lib/ui/use-animated-presence';
 
 interface AuthModalProps {
+  open?: boolean;
   onClose: () => void;
 }
 
-export function AuthModal({ onClose }: AuthModalProps) {
+export function AuthModal({ open = true, onClose }: AuthModalProps) {
+  const { mounted, closing } = useAnimatedPresence(open, 300);
   const [email, setEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [oauthMode, setOauthMode] = useState<'none' | 'google' | 'calendar'>(
@@ -64,17 +67,23 @@ export function AuthModal({ onClose }: AuthModalProps) {
     }
   }
 
+  if (!mounted) return null;
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Sign in to Personal OS"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1B1815]/75 px-4"
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-[#1B1815]/75 px-4 ${
+        closing ? 'pos-backdrop-out' : 'pos-backdrop-in'
+      }`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
+        className={`w-full max-w-sm rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] ${
+          closing ? 'pos-pop-out' : 'pos-pop-in'
+        }`}
       >
         <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3">
           <div>

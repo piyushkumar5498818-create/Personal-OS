@@ -5,6 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { NextResponse } from 'next/server';
+import {
+  analyzeIncompleteCode,
+  parseDiagnosticsAndStack,
+  type DebugTraceStep,
+} from '@/lib/code/diagnostics';
 
 const execFileAsync = promisify(execFile);
 
@@ -19,6 +24,8 @@ interface RunRequestBody {
   language?: string;
   code?: string;
   stdin?: string;
+  debug?: boolean;
+  breakpoints?: number[];
 }
 
 interface ExecOutcome {
@@ -162,11 +169,96 @@ function runProcess(
   });
 }
 
+const TRACE_PREFIX = '__POS_TRACE__:';
+
+function wrapPythonForDebug(
+  userCode: string,
+  breakpoints: number[] = []
+): string {
+  return `import sys as _sys, json as _json, traceback as _tb
+_pos_steps = []
+_pos_bps = set(${JSON.stringify(breakpoints)})
+def _pos_tracer(frame, event, arg):
+    if event != 'line':
+        return _pos_tracer
+    if frame.f_code.co_filename != '<user_code>':
+        return _pos_tracer
+    if len(_pos_steps) >= 120:
+        return None
+    _loc = {}
+    for _k, _v in frame.f_locals.items():
+        if _k.startswith('_pos_') or _k.startswith('__'):
+            continue
+        try:
+            _r = repr(_v)
+            _loc[_k] = _r[:40] + ('...' if len(_r) > 40 else '')
+        except Exception:
+            _loc[_k] = '<unprintable>'
+    _summary = ', '.join(f'{k}={v}' for k, v in list(_loc.items())[:6])
+    _fn = frame.f_code.co_name
+    if frame.f_lineno in _pos_bps:
+        _fn = '[BP] ' + _fn
+    _pos_steps.append({
+        'step': len(_pos_steps) + 1,
+        'line': frame.f_lineno,
+        'fn': _fn,
+        'locals': _summary,
+    })
+    return _pos_tracer
+
+_code_obj = compile(${JSON.stringify(userCode)}, '<user_code>', 'exec')
+_sys.settrace(_pos_tracer)
+try:
+    exec(_code_obj, {'__name__': '__main__'})
+except Exception:
+    _sys.settrace(None)
+    _tb.print_exc(file=_sys.stderr)
+    _sys.stderr.write('\\n')
+    for _s in _pos_steps:
+        _sys.stderr.write(${JSON.stringify(TRACE_PREFIX)} + _json.dumps(_s) + '\\n')
+    _sys.exit(1)
+finally:
+    _sys.settrace(None)
+for _s in _pos_steps:
+    _sys.stderr.write(${JSON.stringify(TRACE_PREFIX)} + _json.dumps(_s) + '\\n')
+`;
+}
+
+function extractTraceFromStderr(rawStderr: string): {
+  cleanStderr: string;
+  traceSteps: DebugTraceStep[];
+} {
+  if (!rawStderr.includes(TRACE_PREFIX)) {
+    return { cleanStderr: rawStderr, traceSteps: [] };
+  }
+  const cleanLines: string[] = [];
+  const traceSteps: DebugTraceStep[] = [];
+  for (const line of rawStderr.split(/\r?\n/)) {
+    if (line.startsWith(TRACE_PREFIX)) {
+      try {
+        const parsed = JSON.parse(line.slice(TRACE_PREFIX.length)) as DebugTraceStep;
+        if (typeof parsed.line === 'number') {
+          traceSteps.push(parsed);
+        }
+      } catch {
+        // Ignore malformed trace line
+      }
+    } else {
+      cleanLines.push(line);
+    }
+  }
+  return {
+    cleanStderr: cleanLines.join('\n').trimEnd(),
+    traceSteps,
+  };
+}
+
 async function runViaWandbox(
   language: 'c' | 'cpp' | 'python',
   code: string,
   stdin: string,
-  startedAt: number
+  startedAt: number,
+  debug: boolean
 ) {
   const compiler =
     language === 'c'
@@ -189,12 +281,15 @@ async function runViaWandbox(
         ? 'G++ 17 (cloud)'
         : 'Python 3.15.2 (cloud)';
 
+  const sourceToRun =
+    language === 'python' && debug ? wrapPythonForDebug(code) : code;
+
   const res = await fetch(WANDBOX_API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       compiler,
-      code,
+      code: sourceToRun,
       stdin,
       options,
     }),
@@ -218,19 +313,37 @@ async function runViaWandbox(
   };
 
   const exitCode = data.status !== undefined ? Number(data.status) : 0;
-  const compileError = data.compiler_error?.trim() || undefined;
+  const rawCompileErr =
+    data.compiler_error?.trim() ||
+    (exitCode !== 0 && !data.program_output && !data.program_error
+      ? data.compiler_message?.trim()
+      : '') ||
+    undefined;
+
+  const rawStderr =
+    data.program_error || (data.signal ? `Terminated by ${data.signal}` : '');
+  const { cleanStderr, traceSteps } = extractTraceFromStderr(rawStderr);
+  const { diagnostics, callStack } = parseDiagnosticsAndStack(
+    language,
+    rawCompileErr,
+    cleanStderr
+  );
+  const incompleteHints =
+    rawCompileErr || exitCode !== 0 ? analyzeIncompleteCode(language, code) : [];
 
   return NextResponse.json({
-    ok: !compileError && exitCode === 0,
+    ok: !rawCompileErr && exitCode === 0,
     exitCode: Number.isNaN(exitCode) ? 1 : exitCode,
     stdout: truncateOutput(data.program_output ?? ''),
-    stderr: truncateOutput(
-      data.program_error || (data.signal ? `Terminated by ${data.signal}` : '')
-    ),
-    compileError: compileError ? truncateOutput(compileError) : undefined,
+    stderr: truncateOutput(cleanStderr),
+    compileError: rawCompileErr ? truncateOutput(rawCompileErr) : undefined,
     runtime: runtimeLabel,
     durationMs: Date.now() - startedAt,
     timedOut: false,
+    diagnostics,
+    callStack,
+    incompleteHints,
+    traceSteps,
   });
 }
 
@@ -271,12 +384,16 @@ export async function POST(request: Request) {
   }
 
   const startedAt = Date.now();
+  const debug = Boolean(body.debug);
+  const breakpoints = Array.isArray(body.breakpoints)
+    ? body.breakpoints.filter((n) => typeof n === 'number' && n > 0)
+    : [];
   const isVercel = Boolean(process.env.VERCEL);
 
   // On Vercel serverless Linux, use cloud GCC / Python directly
   if (isVercel && (language === 'c' || language === 'cpp' || language === 'python')) {
     try {
-      return await runViaWandbox(language, code, body.stdin ?? '', startedAt);
+      return await runViaWandbox(language, code, body.stdin ?? '', startedAt, debug);
     } catch (err) {
       return NextResponse.json(
         {
@@ -315,7 +432,7 @@ export async function POST(request: Request) {
 
       const compiler = await findFirstExecutable(candidates);
       if (!compiler) {
-        return await runViaWandbox(language, code, body.stdin ?? '', startedAt);
+        return await runViaWandbox(language, code, body.stdin ?? '', startedAt, debug);
       }
 
       const sourcePath = join(
@@ -327,38 +444,123 @@ export async function POST(request: Request) {
 
       const stdFlag = language === 'c' ? '-std=c17' : '-std=c++23';
       const runtime = await getVersionLine(compiler);
-      const compile = await runProcess(
-        compiler,
-        [stdFlag, '-O2', '-Wall', sourcePath, '-o', binaryPath],
-        { cwd: workDir }
-      );
+      const compileFlags = debug
+        ? [stdFlag, '-g', '-O0', '-Wall', '-fsanitize=address,undefined', sourcePath, '-o', binaryPath]
+        : [stdFlag, '-g', '-O2', '-Wall', sourcePath, '-o', binaryPath];
+      let compile = await runProcess(compiler, compileFlags, { cwd: workDir });
+
+      // Fallback without sanitizers if host compiler lacks ASan/UBSan runtime
+      if (debug && compile.exitCode !== 0 && /sanitizer|ld: library/i.test(compile.stderr)) {
+        compile = await runProcess(
+          compiler,
+          [stdFlag, '-g', '-O0', '-Wall', sourcePath, '-o', binaryPath],
+          { cwd: workDir }
+        );
+      }
 
       if (compile.exitCode !== 0) {
+        const compileError = compile.stderr || 'Compilation failed.';
+        const { diagnostics, callStack } = parseDiagnosticsAndStack(
+          language,
+          compileError,
+          ''
+        );
         return NextResponse.json({
           ok: false,
           exitCode: compile.exitCode,
           stdout: compile.stdout,
           stderr: '',
-          compileError: compile.stderr || 'Compilation failed.',
+          compileError,
           runtime,
           durationMs: Date.now() - startedAt,
           timedOut: compile.timedOut,
+          diagnostics,
+          callStack,
+          incompleteHints: analyzeIncompleteCode(language, code),
         });
       }
 
-      const run = await runProcess(binaryPath, [], {
-        cwd: workDir,
-        stdin: body.stdin,
-      });
+      const isMac = process.platform === 'darwin';
+      const run = await runProcess(
+        isMac ? '/usr/bin/time' : binaryPath,
+        isMac ? ['-l', binaryPath] : [],
+        {
+          cwd: workDir,
+          stdin: body.stdin,
+        }
+      );
+
+      let cleanStderr = run.stderr;
+      let memoryKb: number | undefined;
+      if (isMac && run.stderr) {
+        const memMatch = run.stderr.match(/(\d+)\s+maximum resident set size/);
+        if (memMatch) {
+          memoryKb = Math.round(Number(memMatch[1]) / 1024);
+        }
+        cleanStderr = run.stderr
+          .replace(/^\s*\d+\.\d+\s+real\s+.*$/m, '')
+          .replace(/^\s*\d+\s+maximum resident set size.*$/gm, '')
+          .replace(/^\s*\d+\s+(?:average|instructions|cycles|peak memory|page|voluntary|involuntary|messages|signals|block|swaps).*$/gm, '')
+          .trim();
+      }
+
+      const { diagnostics, callStack } = parseDiagnosticsAndStack(
+        language,
+        undefined,
+        cleanStderr
+      );
+
+      const traceSteps: DebugTraceStep[] = [];
+      if (debug && breakpoints.length > 0 && isMac) {
+        const lldbBin = await findFirstExecutable(['/usr/bin/lldb']);
+        if (lldbBin) {
+          const lldbArgs = ['-b', binaryPath];
+          for (const bp of breakpoints.slice(0, 5)) {
+            lldbArgs.push('-o', `breakpoint set --line ${bp}`);
+          }
+          lldbArgs.push('-o', 'run', '-o', 'bt', '-o', 'frame variable', '-o', 'continue');
+          const lldbRes = await runProcess(lldbBin, lldbArgs, {
+            cwd: workDir,
+            stdin: body.stdin,
+          });
+          const btLines = (lldbRes.stdout + '\n' + lldbRes.stderr).split(/\r?\n/);
+          for (const l of btLines) {
+            const frameM = l.match(/frame #(\d+):.*?`([^\s(]+).*?\bat\s+([^:]+):(\d+)/);
+            if (frameM) {
+              callStack.push({
+                index: Number(frameM[1]),
+                fn: frameM[2],
+                file: frameM[3].split('/').pop() ?? frameM[3],
+                line: Number(frameM[4]),
+              });
+            }
+            const varM = l.match(/^\s*\(([^)]+)\)\s+([a-zA-Z_]\w*)\s*=\s*(.+)$/);
+            if (varM) {
+              traceSteps.push({
+                step: traceSteps.length + 1,
+                line: breakpoints[0],
+                fn: '[BP] lldb',
+                locals: `${varM[2]} = ${varM[3].trim()}`,
+              });
+            }
+          }
+        }
+      }
 
       return NextResponse.json({
         ok: run.exitCode === 0,
         exitCode: run.exitCode,
         stdout: run.stdout,
-        stderr: run.stderr,
+        stderr: cleanStderr,
         runtime,
         durationMs: Date.now() - startedAt,
+        memoryKb,
         timedOut: run.timedOut,
+        diagnostics,
+        callStack,
+        traceSteps,
+        incompleteHints:
+          run.exitCode !== 0 ? analyzeIncompleteCode(language, code) : [],
       });
     }
 
@@ -369,11 +571,12 @@ export async function POST(request: Request) {
         '/usr/bin/python3',
       ]);
       if (!pyBin) {
-        return await runViaWandbox('python', code, body.stdin ?? '', startedAt);
+        return await runViaWandbox('python', code, body.stdin ?? '', startedAt, debug);
       }
 
       const scriptPath = join(workDir, 'main.py');
-      await writeFile(scriptPath, code, 'utf8');
+      const pySource = debug ? wrapPythonForDebug(code, breakpoints) : code;
+      await writeFile(scriptPath, pySource, 'utf8');
       const runtime = await getVersionLine(pyBin);
 
       const run = await runProcess(pyBin, ['-u', scriptPath], {
@@ -381,14 +584,26 @@ export async function POST(request: Request) {
         stdin: body.stdin,
       });
 
+      const { cleanStderr, traceSteps } = extractTraceFromStderr(run.stderr);
+      const { diagnostics, callStack } = parseDiagnosticsAndStack(
+        language,
+        undefined,
+        cleanStderr
+      );
+
       return NextResponse.json({
         ok: run.exitCode === 0,
         exitCode: run.exitCode,
         stdout: run.stdout,
-        stderr: run.stderr,
+        stderr: cleanStderr,
         runtime,
         durationMs: Date.now() - startedAt,
         timedOut: run.timedOut,
+        diagnostics,
+        callStack,
+        traceSteps,
+        incompleteHints:
+          run.exitCode !== 0 ? analyzeIncompleteCode(language, code) : [],
       });
     }
 
@@ -403,6 +618,12 @@ export async function POST(request: Request) {
       stdin: body.stdin,
     });
 
+    const { diagnostics, callStack } = parseDiagnosticsAndStack(
+      language,
+      undefined,
+      run.stderr
+    );
+
     return NextResponse.json({
       ok: run.exitCode === 0,
       exitCode: run.exitCode,
@@ -411,6 +632,10 @@ export async function POST(request: Request) {
       runtime: `Node ${nodeVersion}`,
       durationMs: Date.now() - startedAt,
       timedOut: run.timedOut,
+      diagnostics,
+      callStack,
+      incompleteHints:
+        run.exitCode !== 0 ? analyzeIncompleteCode(language, code) : [],
     });
   } finally {
     await rm(workDir, { recursive: true, force: true }).catch(() => undefined);

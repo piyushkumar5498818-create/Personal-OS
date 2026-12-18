@@ -7,9 +7,11 @@ import {
   NAV_SECTIONS,
   type NavSection,
 } from '@/lib/items/constants';
+import { useAnimatedPresence } from '@/lib/ui/use-animated-presence';
 import type { Item, ItemType } from '@/lib/types/item';
 
 interface CommandPaletteProps {
+  open?: boolean;
   items: Item[];
   onClose: () => void;
   onStartCapture: (type: ItemType) => void;
@@ -30,6 +32,7 @@ interface PaletteEntry {
 }
 
 export function CommandPalette({
+  open = true,
   items,
   onClose,
   onStartCapture,
@@ -43,6 +46,7 @@ export function CommandPalette({
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const presence = useAnimatedPresence(open, 300);
 
   const entries = useMemo<PaletteEntry[]>(() => {
     const q = query.trim().toLowerCase();
@@ -204,17 +208,23 @@ export function CommandPalette({
     }
   }
 
+  if (!presence.mounted) return null;
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-start justify-center bg-[#1B1815]/75 px-4 pt-[12vh]"
+      className={`fixed inset-0 z-50 flex items-start justify-center bg-[#1B1815]/75 px-4 pt-[12vh] ${
+        presence.closing ? 'pos-backdrop-out' : 'pos-backdrop-in'
+      }`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
+        className={`w-full max-w-lg overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] ${
+          presence.closing ? 'pos-pop-out' : 'pos-pop-in'
+        }`}
       >
         <div className="flex items-center gap-2 border-b border-[var(--border-hairline)] px-3 py-2.5">
           <Search className="h-4 w-4 shrink-0 stroke-[1.5] text-[var(--ink-muted)]" />

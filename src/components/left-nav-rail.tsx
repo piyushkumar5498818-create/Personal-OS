@@ -1,7 +1,16 @@
 'use client';
 
 import { memo } from 'react';
-import { Calendar, FileText, ListChecks, Pin, PinOff, Zap } from 'lucide-react';
+import {
+  Calendar,
+  FileText,
+  GitBranch,
+  GripVertical,
+  ListChecks,
+  Pin,
+  PinOff,
+  Zap,
+} from 'lucide-react';
 import { NAV_SECTIONS, type NavSection } from '@/lib/items/constants';
 
 interface LeftNavRailProps {
@@ -15,6 +24,7 @@ interface LeftNavRailProps {
   onTogglePin: () => void;
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
+  onDragStartPane?: () => void;
 }
 
 function SectionIcon({ section }: { section: NavSection }) {
@@ -26,6 +36,8 @@ function SectionIcon({ section }: { section: NavSection }) {
       return <Zap className={cls} />;
     case 'notes':
       return <FileText className={cls} />;
+    case 'git':
+      return <GitBranch className={cls} />;
     case 'agenda':
       return <Calendar className={cls} />;
   }
@@ -42,6 +54,7 @@ export const LeftNavRail = memo(function LeftNavRail({
   onTogglePin,
   onMouseEnter,
   onMouseLeave,
+  onDragStartPane,
 }: LeftNavRailProps) {
   const isFloating = !pinned;
   const isVisible = pinned || hovered;
@@ -52,7 +65,7 @@ export const LeftNavRail = memo(function LeftNavRail({
       aria-hidden={!isVisible}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
-      style={{ width: `${width}px` }}
+      style={{ width: isVisible ? `${width}px` : '0px' }}
       className={`${
         isFloating
           ? 'fixed top-13 bottom-0 left-0 z-40 will-change-[transform,opacity]'
@@ -60,11 +73,11 @@ export const LeftNavRail = memo(function LeftNavRail({
       } hidden overflow-hidden bg-[var(--bg-surface)] md:flex md:flex-col ${
         isVisible
           ? 'border-r border-[var(--border-hairline)] opacity-100 translate-x-0'
-          : 'pointer-events-none border-r-0 opacity-0 -translate-x-full'
+          : 'pointer-events-none border-r-0 opacity-0 -translate-x-4'
       } ${
-        dragging || pinned
+        dragging
           ? 'transition-none'
-          : 'transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]'
+          : 'transition-[width,transform,opacity] duration-[360ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
       }`}
     >
       <div
@@ -72,14 +85,22 @@ export const LeftNavRail = memo(function LeftNavRail({
         className="flex min-h-0 flex-1 flex-col justify-between"
       >
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          <div className="mb-5 flex items-start justify-between gap-2 px-1.5">
-            <div>
-              <p className="font-serif text-lg font-medium tracking-tight text-[var(--ink-primary)]">
-                Personal OS
-              </p>
-              <p className="mt-0.5 font-mono text-[11px] text-[var(--ink-muted)]">
-                {pinned ? 'Pinned' : 'Hover preview'}
-              </p>
+          <div
+            draggable={Boolean(onDragStartPane)}
+            onDragStart={() => onDragStartPane?.()}
+            title="Drag to rearrange sidebar position"
+            className="mb-5 flex cursor-grab items-start justify-between gap-2 px-1.5 active:cursor-grabbing"
+          >
+            <div className="flex items-start gap-1.5">
+              <GripVertical className="mt-1 h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--ink-muted)] opacity-60" />
+              <div>
+                <p className="font-serif text-lg font-medium tracking-tight text-[var(--ink-primary)]">
+                  Personal OS
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] text-[var(--ink-muted)]">
+                  {pinned ? 'Pinned' : 'Hover preview'}
+                </p>
+              </div>
             </div>
             <button
               type="button"
@@ -107,7 +128,7 @@ export const LeftNavRail = memo(function LeftNavRail({
                   type="button"
                   tabIndex={isVisible ? 0 : -1}
                   onClick={() => onSelectSection(entry.section)}
-                  className={`flex min-h-[38px] w-full items-center justify-between border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] ${
+                  className={`flex min-h-[38px] w-full items-center justify-between rounded-lg border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] ${
                     isActive
                       ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
                       : 'border-transparent text-[var(--ink-primary)] hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)]'

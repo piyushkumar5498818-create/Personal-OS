@@ -12,6 +12,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { CustomSelect } from '@/components/custom-select';
 import {
   ITEM_TYPE_LIST,
   ITEM_TYPE_META,
@@ -139,22 +140,23 @@ export function ItemRow({
           (draftType === 'task' ||
             draftType === 'shopping' ||
             draftType === 'note') ? (
-            <select
-              aria-label="Folder"
+            <CustomSelect
+              ariaLabel="Folder"
               value={draftFolderId}
-              onChange={(e) => setDraftFolderId(e.target.value)}
-              className="h-7 border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
-            >
-              <option value="">Root Directory</option>
-              {getFolderOptions(
-                folders,
-                draftType === 'note' ? 'notes' : 'checklists'
-              ).map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.path}
-                </option>
-              ))}
-            </select>
+              onChange={setDraftFolderId}
+              options={[
+                { value: '', label: 'Root Directory' },
+                ...getFolderOptions(
+                  folders,
+                  draftType === 'note' ? 'notes' : 'checklists'
+                ).map((opt) => ({
+                  value: opt.id,
+                  label: opt.path,
+                })),
+              ]}
+              className="h-7 border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5"
+              menuMinWidth={180}
+            />
           ) : null}
 
           {draftType === 'task' ? (

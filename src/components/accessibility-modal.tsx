@@ -1,14 +1,18 @@
 'use client';
 
+import { useRef, useState } from 'react';
 import {
   Check,
+  Download,
   Eye,
   Monitor,
   Palette,
   RotateCcw,
   SlidersHorizontal,
+  Upload,
   X,
 } from 'lucide-react';
+import { useAnimatedPresence } from '@/lib/ui/use-animated-presence';
 import {
   THEME_OPTIONS,
   type DensityMode,
@@ -16,9 +20,15 @@ import {
 } from '@/lib/settings/use-workspace-settings';
 
 interface AccessibilityModalProps {
+  open?: boolean;
   settings: WorkspaceSettings;
-  onUpdate: (patch: Partial<WorkspaceSettings>) => void;
+  onUpdate: (
+    patch: Partial<WorkspaceSettings>,
+    origin?: { clientX?: number; clientY?: number }
+  ) => void;
   onResetLayout: () => void;
+  onExportBackup?: () => void;
+  onImportBackup?: (file: File) => Promise<void>;
   onClose: () => void;
 }
 
@@ -29,22 +39,34 @@ const DENSITY_OPTIONS: ReadonlyArray<{ id: DensityMode; label: string }> = [
 ];
 
 export function AccessibilityModal({
+  open = true,
   settings,
   onUpdate,
   onResetLayout,
+  onExportBackup,
+  onImportBackup,
   onClose,
 }: AccessibilityModalProps) {
+  const { mounted, closing } = useAnimatedPresence(open, 300);
+  const backupInputRef = useRef<HTMLInputElement>(null);
+  const [backupMessage, setBackupMessage] = useState<string | null>(null);
+  if (!mounted) return null;
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Accessibility and Appearance Settings"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1B1815]/70 px-4"
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-[#1B1815]/70 px-4 ${
+        closing ? 'pos-backdrop-out' : 'pos-backdrop-in'
+      }`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[88dvh] w-full max-w-xl overflow-y-auto border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
+        className={`max-h-[88dvh] w-full max-w-xl overflow-y-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] ${
+          closing ? 'pos-pop-out' : 'pos-pop-in'
+        }`}
       >
         <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5">
           <div className="flex items-center gap-2.5">
@@ -83,7 +105,12 @@ export function AccessibilityModal({
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() => onUpdate({ theme: opt.id })}
+                    onClick={(e) =>
+                      onUpdate(
+                        { theme: opt.id },
+                        { clientX: e.clientX, clientY: e.clientY }
+                      )
+                    }
                     className={`flex items-center justify-between gap-2 border p-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] ${
                       active
                         ? 'border-[var(--accent-sage)] bg-[var(--bg-surface)]'
@@ -249,6 +276,95 @@ export function AccessibilityModal({
             </div>
           </section>
 
+          {/* VS Code Editor Fundamentals */}
+          <section className="space-y-2.5">
+            <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
+              <SlidersHorizontal className="h-3.5 w-3.5 stroke-[1.5]" />
+              <span>Editor (VS Code)</span>
+            </div>
+            <div className="divide-y divide-[var(--border-hairline)] border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+              {(
+                [
+                  {
+                    key: 'autoSave',
+                    label: 'Auto Save',
+                    desc: 'Save changes on every keystroke (Off = manual Cmd+S)',
+                  },
+                  {
+                    key: 'showLineNumbers',
+                    label: 'Line Numbers',
+                    desc: 'Show synced line number gutter with active-line highlight',
+                  },
+                  {
+                    key: 'wordWrap',
+                    label: 'Word Wrap',
+                    desc: 'Wrap long lines inside the code/note editor',
+                  },
+                  {
+                    key: 'enableAutocomplete',
+                    label: 'Autocomplete',
+                    desc: 'Suggest keywords & identifiers while typing (Ctrl+Space)',
+                  },
+                ] as const
+              ).map((item) => {
+                const enabled = settings[item.key];
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => onUpdate({ [item.key]: !enabled })}
+                    className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--bg-canvas)]"
+                  >
+                    <div>
+                      <p className="text-xs font-medium text-[var(--ink-primary)]">
+                        {item.label}
+                      </p>
+                      <p className="font-mono text-[10px] text-[var(--ink-muted)]">
+                        {item.desc}
+                      </p>
+                    </div>
+                    <span
+                      className={`inline-flex h-6 min-w-[44px] items-center justify-center border px-2 font-mono text-[10px] uppercase ${
+                        enabled
+                          ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-muted)]'
+                      }`}
+                    >
+                      {enabled ? 'On' : 'Off'}
+                    </span>
+                  </button>
+                );
+              })}
+
+              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                <div>
+                  <p className="text-xs font-medium text-[var(--ink-primary)]">
+                    Tab Size
+                  </p>
+                  <p className="font-mono text-[10px] text-[var(--ink-muted)]">
+                    Spaces inserted when pressing Tab
+                  </p>
+                </div>
+                <div className="flex items-center gap-1">
+                  {([2, 4] as const).map((size) => (
+                    <button
+                      key={size}
+                      type="button"
+                      onClick={() => onUpdate({ tabSize: size })}
+                      className={`h-6 px-2.5 font-mono text-[10px] border ${
+                        settings.tabSize === size
+                          ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-muted)]'
+                      }`}
+                    >
+                      {size} spaces
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+
           {/* Panel Width Sliders */}
           <section className="space-y-3">
             <div className="flex items-center justify-between">
@@ -349,6 +465,70 @@ export function AccessibilityModal({
               </label>
             </div>
           </section>
+
+          {onExportBackup || onImportBackup ? (
+            <section className="space-y-2.5">
+              <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
+                <Download className="h-3.5 w-3.5 stroke-[1.5]" />
+                <span>Data Backup &amp; Restore</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3">
+                {onExportBackup ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onExportBackup();
+                      setBackupMessage('Downloaded workspace backup JSON.');
+                    }}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-3.5 font-mono text-[11px] font-medium text-[var(--on-accent)] hover:opacity-90"
+                  >
+                    <Download className="h-3.5 w-3.5 stroke-[1.5]" />
+                    <span>Export Backup (.json)</span>
+                  </button>
+                ) : null}
+                {onImportBackup ? (
+                  <>
+                    <input
+                      ref={backupInputRef}
+                      type="file"
+                      accept="application/json,.json"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          void onImportBackup(file)
+                            .then(() =>
+                              setBackupMessage('Backup restored to workspace.')
+                            )
+                            .catch((err) =>
+                              setBackupMessage(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Invalid backup file.'
+                              )
+                            );
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => backupInputRef.current?.click()}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 font-mono text-[11px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)]"
+                    >
+                      <Upload className="h-3.5 w-3.5 stroke-[1.5]" />
+                      <span>Restore Backup</span>
+                    </button>
+                  </>
+                ) : null}
+                {backupMessage ? (
+                  <span className="w-full font-mono text-[10px] text-[var(--accent-sage)]">
+                    {backupMessage}
+                  </span>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
         </div>
       </div>
     </div>

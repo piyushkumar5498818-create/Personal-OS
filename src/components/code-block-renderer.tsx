@@ -1,14 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Play, RefreshCw } from 'lucide-react';
+import { Bug, Check, Copy, Play, RefreshCw } from 'lucide-react';
 import type { TerminalOutputPayload } from '@/components/terminal-panel';
 import { apiUrl } from '@/lib/api/base-url';
 import { tokenizeCodeVerbatim, type TokenKind } from '@/lib/code/highlight';
 
 type BodySegment =
   | { kind: 'text'; value: string }
-  | { kind: 'code'; language: string; code: string };
+  | { kind: 'code'; language: string; code: string; startLine: number };
 
 export interface HtmlPreviewPayload {
   title: string;
@@ -49,7 +49,8 @@ export function parseBodySegments(raw: string): BodySegment[] {
 
     const language = (match[1] ?? '').trim();
     const code = match[2].replace(/\r?\n$/, '');
-    segments.push({ kind: 'code', language, code });
+    const startLine = raw.slice(0, match.index).split('\n').length + 1;
+    segments.push({ kind: 'code', language, code, startLine });
 
     lastIndex = fenceRegex.lastIndex;
   }
@@ -94,6 +95,7 @@ function VerbatimCodeBlock({
   language,
   code,
   stdinText,
+  breakpoints = [],
   onTerminalStart,
   onTerminalResult,
   onOpenHtmlPreview,
@@ -101,6 +103,7 @@ function VerbatimCodeBlock({
   language: string;
   code: string;
   stdinText: string;
+  breakpoints?: number[];
   onTerminalStart?: () => void;
   onTerminalResult?: (res: TerminalOutputPayload) => void;
   onOpenHtmlPreview?: (preview: HtmlPreviewPayload) => void;
@@ -163,7 +166,7 @@ function VerbatimCodeBlock({
     }
   }
 
-  async function handleRun() {
+  async function handleRun(debug = false) {
     if (isHtmlOrCss) {
       const id = crypto.randomUUID();
       const kind = langLower === 'html' ? 'html' : 'css';
@@ -206,10 +209,12 @@ function VerbatimCodeBlock({
           language,
           code,
           stdin: stdinText,
+          debug,
+          breakpoints,
         }),
       });
       const data = (await res.json()) as TerminalOutputPayload;
-      onTerminalResult?.({ ...data, language });
+      onTerminalResult?.({ ...data, language, debugMode: debug });
     } catch (err) {
       onTerminalResult?.({
         ok: false,
@@ -223,14 +228,21 @@ function VerbatimCodeBlock({
   return (
     <div className="my-3 border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-3 py-1.5">
-        <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
-          {language || 'code'}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
+            {language || 'code'}
+          </span>
+          {breakpoints.length > 0 ? (
+            <span className="rounded-full bg-[var(--accent-terracotta)]/15 px-2 py-0.5 font-mono text-[10px] text-[var(--accent-terracotta)]">
+              BP: {breakpoints.join(', ')}
+            </span>
+          ) : null}
+        </div>
 
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => void handleRun()}
+            onClick={() => void handleRun(false)}
             disabled={running}
             className="inline-flex h-6 items-center gap-1 border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-2 font-mono text-[11px] text-[var(--on-accent)] transition-opacity hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
           >
@@ -247,6 +259,19 @@ function VerbatimCodeBlock({
                   : 'Run'}
             </span>
           </button>
+
+          {!isHtmlOrCss ? (
+            <button
+              type="button"
+              onClick={() => void handleRun(true)}
+              disabled={running}
+              title="Run with Call Stack, Sanitizers & Variable Trace"
+              className="inline-flex h-6 items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-gold)] hover:text-[var(--accent-gold)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+            >
+              <Bug className="h-3 w-3 stroke-[1.5]" />
+              <span>Debug</span>
+            </button>
+          ) : null}
 
           <button
             type="button"
@@ -305,12 +330,14 @@ function VerbatimCodeBlock({
 export function NoteBodyPreview({
   body,
   stdinText = '',
+  breakpoints = [],
   onTerminalStart,
   onTerminalResult,
   onOpenHtmlPreview,
 }: {
   body: string;
   stdinText?: string;
+  breakpoints?: number[];
   onTerminalStart?: () => void;
   onTerminalResult?: (res: TerminalOutputPayload) => void;
   onOpenHtmlPreview?: (preview: HtmlPreviewPayload) => void;
@@ -334,6 +361,11 @@ export function NoteBodyPreview({
             language={segment.language}
             code={segment.code}
             stdinText={stdinText}
+            breakpoints={breakpoints
+              .map((bp) => bp - segment.startLine + 1)
+              .filter(
+                (rel) => rel >= 1 && rel <= segment.code.split('\n').length
+              )}
             onTerminalStart={onTerminalStart}
             onTerminalResult={onTerminalResult}
             onOpenHtmlPreview={onOpenHtmlPreview}

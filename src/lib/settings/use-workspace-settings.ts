@@ -16,6 +16,8 @@ export type ThemeMode =
 
 export type DensityMode = 'compact' | 'comfortable' | 'spacious';
 
+export type MainPaneId = 'left' | 'center' | 'right';
+
 export interface WorkspaceSettings {
   theme: ThemeMode;
   density: DensityMode;
@@ -23,15 +25,23 @@ export interface WorkspaceSettings {
   showLeftRail: boolean;
   showRightRail: boolean;
   showNavigator: boolean;
+  paneOrder: MainPaneId[];
+  navigatorSide: 'left' | 'right';
   autoHideRails: boolean;
   hoverRevealDelayMs: number;
   leftRailWidth: number;
   rightRailWidth: number;
   explorerWidth: number;
+  navigatorSplitHeight: number;
   htmlSplitWidth: number;
   terminalHeight: number;
   reducedMotion: boolean;
   largeText: boolean;
+  autoSave: boolean;
+  showLineNumbers: boolean;
+  wordWrap: boolean;
+  tabSize: 2 | 4;
+  enableAutocomplete: boolean;
 }
 
 export const THEME_OPTIONS: ReadonlyArray<{
@@ -109,15 +119,23 @@ export const DEFAULT_SETTINGS: WorkspaceSettings = {
   showLeftRail: false,
   showRightRail: false,
   showNavigator: true,
+  paneOrder: ['left', 'center', 'right'],
+  navigatorSide: 'left',
   autoHideRails: true,
   hoverRevealDelayMs: 280,
   leftRailWidth: 240,
   rightRailWidth: 360,
   explorerWidth: 270,
+  navigatorSplitHeight: 240,
   htmlSplitWidth: 380,
   terminalHeight: 200,
   reducedMotion: false,
   largeText: false,
+  autoSave: true,
+  showLineNumbers: true,
+  wordWrap: true,
+  tabSize: 2,
+  enableAutocomplete: true,
 };
 
 const STORAGE_KEY = 'personal-os:workspace-settings-v2';
@@ -164,6 +182,15 @@ function normalizeSettings(raw: Partial<WorkspaceSettings>): WorkspaceSettings {
       typeof raw.showNavigator === 'boolean'
         ? raw.showNavigator
         : DEFAULT_SETTINGS.showNavigator,
+    paneOrder:
+      Array.isArray(raw.paneOrder) &&
+      raw.paneOrder.length === 3 &&
+      ['left', 'center', 'right'].every((id) =>
+        raw.paneOrder?.includes(id as MainPaneId)
+      )
+        ? (raw.paneOrder as MainPaneId[])
+        : DEFAULT_SETTINGS.paneOrder,
+    navigatorSide: raw.navigatorSide === 'right' ? 'right' : 'left',
     autoHideRails:
       typeof raw.autoHideRails === 'boolean'
         ? raw.autoHideRails
@@ -184,6 +211,10 @@ function normalizeSettings(raw: Partial<WorkspaceSettings>): WorkspaceSettings {
       typeof raw.explorerWidth === 'number'
         ? clamp(raw.explorerWidth, 160, 440)
         : DEFAULT_SETTINGS.explorerWidth,
+    navigatorSplitHeight:
+      typeof raw.navigatorSplitHeight === 'number'
+        ? clamp(raw.navigatorSplitHeight, 120, 480)
+        : DEFAULT_SETTINGS.navigatorSplitHeight,
     htmlSplitWidth:
       typeof raw.htmlSplitWidth === 'number'
         ? clamp(raw.htmlSplitWidth, 240, 680)
@@ -200,6 +231,23 @@ function normalizeSettings(raw: Partial<WorkspaceSettings>): WorkspaceSettings {
       typeof raw.largeText === 'boolean'
         ? raw.largeText
         : DEFAULT_SETTINGS.largeText,
+    autoSave:
+      typeof raw.autoSave === 'boolean'
+        ? raw.autoSave
+        : DEFAULT_SETTINGS.autoSave,
+    showLineNumbers:
+      typeof raw.showLineNumbers === 'boolean'
+        ? raw.showLineNumbers
+        : DEFAULT_SETTINGS.showLineNumbers,
+    wordWrap:
+      typeof raw.wordWrap === 'boolean'
+        ? raw.wordWrap
+        : DEFAULT_SETTINGS.wordWrap,
+    tabSize: raw.tabSize === 4 ? 4 : 2,
+    enableAutocomplete:
+      typeof raw.enableAutocomplete === 'boolean'
+        ? raw.enableAutocomplete
+        : DEFAULT_SETTINGS.enableAutocomplete,
   };
 }
 
@@ -241,6 +289,76 @@ function subscribeSettings(callback: () => void): () => void {
   };
 }
 
+interface ThemeTransitionOrigin {
+  clientX?: number;
+  clientY?: number;
+}
+
+function applyThemeToDom(theme: ThemeMode) {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  if (theme === 'evening') {
+    delete root.dataset.theme;
+  } else {
+    root.dataset.theme = theme;
+  }
+}
+
+function runRadialThemeChange(
+  nextTheme: ThemeMode,
+  applyPersist: () => void,
+  origin?: ThemeTransitionOrigin
+) {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    applyPersist();
+    return;
+  }
+  const current = getSettingsSnapshot();
+  if (current.reducedMotion || !('startViewTransition' in document)) {
+    applyThemeToDom(nextTheme);
+    applyPersist();
+    return;
+  }
+
+  const x = origin?.clientX ?? window.innerWidth / 2;
+  const y = origin?.clientY ?? window.innerHeight / 2;
+  const maxRadius = Math.hypot(
+    Math.max(x, window.innerWidth - x),
+    Math.max(y, window.innerHeight - y)
+  );
+
+  const doc = document as Document & {
+    startViewTransition?: (cb: () => void) => { ready: Promise<void> };
+  };
+
+  if (!doc.startViewTransition) {
+    applyThemeToDom(nextTheme);
+    applyPersist();
+    return;
+  }
+
+  const transition = doc.startViewTransition(() => {
+    applyThemeToDom(nextTheme);
+    applyPersist();
+  });
+
+  void transition.ready.then(() => {
+    document.documentElement.animate(
+      {
+        clipPath: [
+          `circle(0px at ${x}px ${y}px)`,
+          `circle(${maxRadius}px at ${x}px ${y}px)`,
+        ],
+      },
+      {
+        duration: 650,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        pseudoElement: '::view-transition-new(root)',
+      }
+    );
+  });
+}
+
 function persistSettings(next: WorkspaceSettings) {
   const serialized = JSON.stringify(next);
   cachedRaw = serialized;
@@ -258,11 +376,7 @@ export function useWorkspaceSettings() {
 
   useEffect(() => {
     const root = document.documentElement;
-    if (settings.theme === 'evening') {
-      delete root.dataset.theme;
-    } else {
-      root.dataset.theme = settings.theme;
-    }
+    applyThemeToDom(settings.theme);
 
     root.dataset.density = settings.density;
 
@@ -285,19 +399,27 @@ export function useWorkspaceSettings() {
   ]);
 
   const updateSettings = useCallback(
-    (patch: Partial<WorkspaceSettings>) => {
+    (patch: Partial<WorkspaceSettings>, origin?: ThemeTransitionOrigin) => {
       const current = getSettingsSnapshot();
       const next = normalizeSettings({ ...current, ...patch });
-      persistSettings(next);
+      if (patch.theme && patch.theme !== current.theme) {
+        runRadialThemeChange(patch.theme, () => persistSettings(next), origin);
+      } else {
+        persistSettings(next);
+      }
     },
     []
   );
 
-  const cycleTheme = useCallback(() => {
+  const cycleTheme = useCallback((origin?: ThemeTransitionOrigin) => {
     const current = getSettingsSnapshot();
     const idx = THEME_OPTIONS.findIndex((t) => t.id === current.theme);
     const nextTheme = THEME_OPTIONS[(idx + 1) % THEME_OPTIONS.length].id;
-    persistSettings({ ...current, theme: nextTheme });
+    runRadialThemeChange(
+      nextTheme,
+      () => persistSettings({ ...current, theme: nextTheme }),
+      origin
+    );
   }, []);
 
   const resetLayout = useCallback(() => {

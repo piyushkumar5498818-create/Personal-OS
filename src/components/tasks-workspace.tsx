@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Calendar,
   CornerDownLeft,
   Folder as FolderIcon,
@@ -9,6 +10,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { CustomSelect } from '@/components/custom-select';
 import { FolderTree } from '@/components/folder-tree';
 import { ItemRow } from '@/components/item-row';
 import { ResizeHandle } from '@/components/resize-handle';
@@ -18,6 +20,7 @@ import {
   getFolderOptions,
   type FolderSelection,
 } from '@/lib/items/folders';
+import { useAnimatedPresence } from '@/lib/ui/use-animated-presence';
 import type { Folder, Item } from '@/lib/types/item';
 
 interface TasksWorkspaceProps {
@@ -27,6 +30,8 @@ interface TasksWorkspaceProps {
   searchQuery: string;
   showNavigator: boolean;
   onToggleNavigator: () => void;
+  navigatorSide?: 'left' | 'right';
+  onNavigatorSideChange?: (side: 'left' | 'right') => void;
   explorerWidth: number;
   onExplorerWidthChange: (width: number) => void;
   onCreateTask: (input: {
@@ -59,6 +64,8 @@ export function TasksWorkspace({
   searchQuery,
   showNavigator,
   onToggleNavigator,
+  navigatorSide = 'left',
+  onNavigatorSideChange,
   explorerWidth,
   onExplorerWidthChange,
   onCreateTask,
@@ -71,6 +78,9 @@ export function TasksWorkspace({
   onClearCompleted,
 }: TasksWorkspaceProps) {
   const [selectedFolder, setSelectedFolder] = useState<FolderSelection>('all');
+  const [mobileView, setMobileView] = useState<'list' | 'folders'>('list');
+  const [draggingNavPane, setDraggingNavPane] = useState(false);
+  const navigatorPresence = useAnimatedPresence(showNavigator, 320);
   const [explicitFolderOverride, setExplicitFolderOverride] = useState<
     string | null | undefined
   >(undefined);
@@ -144,14 +154,47 @@ export function TasksWorkspace({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col md:flex-row">
-      {/* Left Navigator Tree for Tasks & Checklists */}
-      {showNavigator ? (
+    <div
+      className={`flex h-full min-h-0 flex-col gap-2 p-1.5 md:p-2.5 ${
+        navigatorSide === 'right' ? 'md:flex-row-reverse' : 'md:flex-row'
+      }`}
+    >
+      {/* Left Navigator Tree for Tasks & Checklists (full screen on mobile when open, side rail on md+) */}
+      {navigatorPresence.mounted || mobileView === 'folders' ? (
         <>
           <div
-            style={{ '--explorer-w': `${explorerWidth}px` } as React.CSSProperties}
-            className="flex max-h-[34dvh] min-h-0 w-full shrink-0 flex-col border-b border-[var(--border-hairline)] md:max-h-none md:w-[var(--explorer-w)] md:border-b-0 md:border-r"
+            style={
+              {
+                '--explorer-w': navigatorPresence.closing
+                  ? '0px'
+                  : `${explorerWidth}px`,
+              } as React.CSSProperties
+            }
+            className={`${
+              mobileView === 'folders'
+                ? 'flex min-h-0 flex-1 flex-col md:flex-none'
+                : 'hidden md:flex'
+            } w-full shrink-0 flex-col overflow-hidden rounded-2xl border bg-[var(--bg-surface)]/45 transition-[width,transform,opacity,border-color] duration-[340ms] ease-[cubic-bezier(0.22,1,0.36,1)] md:w-[var(--explorer-w)] ${
+              navigatorPresence.closing
+                ? 'pointer-events-none border-transparent opacity-0 ' +
+                  (navigatorSide === 'right' ? 'translate-x-5' : '-translate-x-5')
+                : 'border-[var(--border-hairline)] opacity-100 translate-x-0'
+            } ${navigatorPresence.mounted ? '' : 'md:hidden'}`}
           >
+            <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 md:hidden">
+              <button
+                type="button"
+                onClick={() => setMobileView('list')}
+                className="inline-flex h-7 items-center gap-1.5 font-mono text-xs text-[var(--ink-primary)]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 stroke-[1.5]" />
+                <span>Back to Tasks</span>
+              </button>
+              <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                Task Folders
+              </span>
+            </div>
+
             <FolderTree
               section="checklists"
               folders={taskFolders}
@@ -160,6 +203,7 @@ export function TasksWorkspace({
               onSelectFolder={(sel) => {
                 setSelectedFolder(sel);
                 setExplicitFolderOverride(undefined);
+                setMobileView('list');
               }}
               onCreateFolder={onCreateFolder}
               onRenameFolder={onRenameFolder}
@@ -172,10 +216,13 @@ export function TasksWorkspace({
               onCreateItemInFolder={(folderId) => {
                 setSelectedFolder(folderId ?? 'root');
                 setExplicitFolderOverride(folderId);
+                setMobileView('list');
                 requestAnimationFrame(() => inputRef.current?.focus());
               }}
               compact={explorerWidth < 255}
+              fullHeightMobile
               onHideNavigator={onToggleNavigator}
+              onDragStartNavigator={() => setDraggingNavPane(true)}
               itemNoun="Task"
             />
 
@@ -184,19 +231,36 @@ export function TasksWorkspace({
             </div>
           </div>
 
-          <ResizeHandle
-            label="Resize Tasks navigator"
-            value={explorerWidth}
-            min={160}
-            max={440}
-            direction="grow-right"
-            onChange={onExplorerWidthChange}
-          />
+          {showNavigator ? (
+            <ResizeHandle
+              label="Resize Tasks navigator"
+              value={explorerWidth}
+              min={160}
+              max={440}
+              direction={navigatorSide === 'right' ? 'grow-left' : 'grow-right'}
+              onChange={onExplorerWidthChange}
+            />
+          ) : null}
         </>
       ) : null}
 
       {/* Right Tasks Stream + Folder & Schedule Capture */}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div
+        onDragOver={(e) => {
+          if (draggingNavPane) e.preventDefault();
+        }}
+        onDrop={() => {
+          if (draggingNavPane) {
+            setDraggingNavPane(false);
+            onNavigatorSideChange?.(
+              navigatorSide === 'left' ? 'right' : 'left'
+            );
+          }
+        }}
+        className={`${
+          mobileView === 'folders' ? 'hidden md:flex' : 'flex'
+        } min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/30`}
+      >
         <form
           onSubmit={handleSubmit}
           style={{ padding: 'var(--space-panel)' }}
@@ -204,12 +268,20 @@ export function TasksWorkspace({
         >
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMobileView('folders')}
+                className="inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-[11px] text-[var(--ink-primary)] md:hidden"
+              >
+                <FolderIcon className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-peach)]" />
+                <span>Folders</span>
+              </button>
               {!showNavigator ? (
                 <button
                   type="button"
                   onClick={onToggleNavigator}
                   title="Show Navigator"
-                  className="hidden h-7 items-center gap-1 border border-transparent px-2 font-mono text-[11px] text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)] md:inline-flex"
+                  className="hidden h-7 items-center gap-1 rounded-full border border-transparent px-2.5 font-mono text-[11px] text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)] md:inline-flex"
                 >
                   <PanelLeft className="h-3.5 w-3.5 stroke-[1.5]" />
                   <span>Navigator</span>
@@ -227,28 +299,27 @@ export function TasksWorkspace({
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1">
+            <div className="flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1">
               <FolderIcon className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--accent-peach)]" />
               <span className="font-mono text-[10px] uppercase text-[var(--ink-muted)]">
                 Save to
               </span>
-              <select
-                aria-label="Task destination folder"
+              <CustomSelect
+                ariaLabel="Task destination folder"
                 value={effectiveTargetFolderId ?? ''}
-                onChange={(e) =>
-                  setExplicitFolderOverride(
-                    e.target.value ? e.target.value : null
-                  )
+                onChange={(val) =>
+                  setExplicitFolderOverride(val ? val : null)
                 }
-                className="max-w-[160px] bg-transparent font-mono text-[11px] text-[var(--ink-primary)] focus:outline-none"
-              >
-                <option value="">Root Directory</option>
-                {folderOptions.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.path}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: 'Root Directory' },
+                  ...folderOptions.map((opt) => ({
+                    value: opt.id,
+                    label: opt.path,
+                  })),
+                ]}
+                className="max-w-[160px]"
+                menuMinWidth={180}
+              />
             </div>
           </div>
 
@@ -260,12 +331,12 @@ export function TasksWorkspace({
               onChange={(e) => setDraftTitle(e.target.value)}
               placeholder="Add task or checklist item..."
               aria-label="New task"
-              className="h-10 min-w-0 flex-1 border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
+              className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
             />
             <button
               type="submit"
               disabled={!draftTitle.trim()}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-3 text-xs font-medium text-[var(--on-accent)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-4 text-xs font-medium text-[var(--on-accent)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <span>Add</span>
               <CornerDownLeft className="h-3.5 w-3.5 stroke-[1.5]" />
@@ -291,7 +362,7 @@ export function TasksWorkspace({
                     setSyncToGcal(false);
                   }
                 }}
-                className="h-7 border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 font-mono text-[11px] text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
+                className="h-7 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-[11px] text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
               />
               {dueAt ? (
                 <button
@@ -301,7 +372,7 @@ export function TasksWorkspace({
                     setSyncToGcal(false);
                   }}
                   aria-label="Clear due date"
-                  className="inline-flex h-7 w-7 items-center justify-center border border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                 >
                   <X className="h-3 w-3 stroke-[1.5]" />
                 </button>
@@ -315,7 +386,7 @@ export function TasksWorkspace({
                   onClick={() =>
                     onClearCompleted(completedVisible.map((item) => item.id))
                   }
-                  className="inline-flex h-7 items-center gap-1 border border-transparent px-2 font-mono text-[11px] text-[var(--accent-terracotta)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)]"
+                  className="inline-flex h-7 items-center gap-1 rounded-full border border-transparent px-2.5 font-mono text-[11px] text-[var(--accent-terracotta)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)]"
                 >
                   <Trash2 className="h-3 w-3 stroke-[1.5]" />
                   <span>Clear {completedVisible.length} done</span>
@@ -327,7 +398,7 @@ export function TasksWorkspace({
                 disabled={!dueAt}
                 onClick={() => setSyncToGcal((prev) => !prev)}
                 aria-pressed={syncToGcal}
-                className={`inline-flex h-7 items-center gap-1.5 border px-2 font-mono text-[11px] transition-colors disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] ${
+                className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-3 font-mono text-[11px] transition-colors disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] ${
                   syncToGcal
                     ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
                     : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'

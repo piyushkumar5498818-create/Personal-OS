@@ -17,7 +17,7 @@ const MAX_CODE_BYTES = 64 * 1024;
 const MAX_OUTPUT_BYTES = 32 * 1024;
 const EXECUTION_TIMEOUT_MS = 6000;
 const WANDBOX_API_URL = 'https://wandbox.org/api/compile.json';
-const PISTON_API_URL = 'https://emkc.org/api/v2/piston/execute';
+const GODBOLT_BASE_URL = 'https://godbolt.org/api/compiler';
 
 type SupportedLanguage = 'c' | 'cpp' | 'python' | 'javascript';
 
@@ -339,7 +339,7 @@ function buildCppDebugTrace(
   return { callStack, traceSteps: traceSteps.slice(0, 40) };
 }
 
-async function runViaPiston(
+async function runViaGodbolt(
   language: 'c' | 'cpp' | 'python',
   code: string,
   stdin: string,
@@ -347,43 +347,61 @@ async function runViaPiston(
   debug: boolean,
   breakpoints: number[]
 ) {
-  const pistonLang = language === 'cpp' ? 'c++' : language;
-  const version = language === 'python' ? '3.10.0' : '10.2.0';
-  const fileName =
-    language === 'c' ? 'main.c' : language === 'cpp' ? 'main.cpp' : 'main.py';
+  const compilerId =
+    language === 'c' ? 'cg141' : language === 'cpp' ? 'g141' : 'python312';
+  const userArguments =
+    language === 'c' ? '-std=c17' : language === 'cpp' ? '-std=c++20' : '';
   const sourceToRun =
     language === 'python' && debug ? wrapPythonForDebug(code, breakpoints) : code;
 
-  const res = await fetch(PISTON_API_URL, {
+  const res = await fetch(`${GODBOLT_BASE_URL}/${compilerId}/compile`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
     body: JSON.stringify({
-      language: pistonLang,
-      version,
-      files: [{ name: fileName, content: sourceToRun }],
-      stdin,
+      source: sourceToRun,
+      options: {
+        userArguments,
+        executeParameters: { stdin },
+        compilerOptions: { executorRequest: true },
+      },
     }),
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(14_000),
   });
 
   if (!res.ok) {
-    return NextResponse.json(
-      { error: `Cloud runner timed out / returned HTTP ${res.status}.` },
-      { status: 502 }
-    );
+    throw new Error(`Godbolt HTTP ${res.status}`);
   }
 
   const data = (await res.json()) as {
-    compile?: { stdout?: string; stderr?: string; code?: number };
-    run?: { stdout?: string; stderr?: string; code?: number };
+    code?: number;
+    didExecute?: boolean;
+    timedOut?: boolean;
+    stdout?: Array<{ text: string }>;
+    stderr?: Array<{ text: string }>;
+    buildResult?: {
+      code?: number;
+      stdout?: Array<{ text: string }>;
+      stderr?: Array<{ text: string }>;
+    };
   };
 
+  const joinLines = (arr?: Array<{ text: string }>) =>
+    (arr ?? []).map((x) => x.text).join('\n');
+
+  const buildCode = data.buildResult?.code ?? 0;
   const compileErr =
-    data.compile && data.compile.code !== 0
-      ? (data.compile.stderr || data.compile.stdout || 'Compilation failed.').trim()
+    !data.didExecute && buildCode !== 0
+      ? (joinLines(data.buildResult?.stderr) ||
+          joinLines(data.buildResult?.stdout) ||
+          'Compilation failed.').trim()
       : undefined;
-  const exitCode = compileErr ? (data.compile?.code ?? 1) : (data.run?.code ?? 0);
-  const rawStderr = data.run?.stderr ?? '';
+
+  const exitCode = compileErr ? buildCode : (data.code ?? 0);
+  const rawStdout = joinLines(data.stdout);
+  const rawStderr = joinLines(data.stderr);
   const { cleanStderr, traceSteps } = extractTraceFromStderr(rawStderr);
   const { diagnostics, callStack } = parseDiagnosticsAndStack(
     language,
@@ -400,12 +418,17 @@ async function runViaPiston(
   return NextResponse.json({
     ok: !compileErr && exitCode === 0,
     exitCode,
-    stdout: truncateOutput(data.run?.stdout ?? ''),
+    stdout: truncateOutput(rawStdout),
     stderr: truncateOutput(cleanStderr),
     compileError: compileErr ? truncateOutput(compileErr) : undefined,
-    runtime: `${language.toUpperCase()} (Piston cloud)`,
+    runtime:
+      language === 'c'
+        ? 'GCC 14.1 (cloud)'
+        : language === 'cpp'
+          ? 'G++ 14.1 (cloud)'
+          : 'Python 3.12 (cloud)',
     durationMs: Date.now() - startedAt,
-    timedOut: false,
+    timedOut: Boolean(data.timedOut),
     diagnostics,
     callStack,
     incompleteHints:
@@ -422,6 +445,19 @@ async function runViaWandbox(
   debug: boolean,
   breakpoints: number[] = []
 ) {
+  try {
+    return await runViaGodbolt(
+      language,
+      code,
+      stdin,
+      startedAt,
+      debug,
+      breakpoints
+    );
+  } catch {
+    // Fall back to Wandbox if Godbolt is unreachable
+  }
+
   const compiler =
     language === 'c'
       ? 'gcc-head-c'
@@ -457,14 +493,25 @@ async function runViaWandbox(
         stdin,
         options,
       }),
-      signal: AbortSignal.timeout(8_000),
+      signal: AbortSignal.timeout(12_000),
     });
-  } catch {
-    return await runViaPiston(language, code, stdin, startedAt, debug, breakpoints);
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error
+            ? `Cloud runner error: ${err.message}`
+            : 'Cloud runner timed out.',
+      },
+      { status: 502 }
+    );
   }
 
   if (!res.ok) {
-    return await runViaPiston(language, code, stdin, startedAt, debug, breakpoints);
+    return NextResponse.json(
+      { error: `Cloud runner returned HTTP ${res.status}.` },
+      { status: 502 }
+    );
   }
 
   const data = (await res.json()) as {

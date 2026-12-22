@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   ArrowLeft,
   Code2,
@@ -11,10 +12,20 @@ import {
   Pencil,
   RotateCcw,
   Save,
+  Sparkles,
   Terminal,
   Trash2,
   X,
 } from 'lucide-react';
+import type { AiTargetScope } from '@/components/copilot-panel';
+import { Toast } from '@/components/ui';
+import { extractCodeBlockAtCursor } from '@/lib/ai/line-diff';
+import { detectNoteLanguage } from '@/lib/analytics/workspace-stats';
+
+const CopilotPanel = dynamic(
+  () => import('@/components/copilot-panel').then((m) => m.CopilotPanel),
+  { ssr: false }
+);
 import {
   NoteBodyPreview,
   type HtmlPreviewPayload,
@@ -121,6 +132,14 @@ export function NoteEditor({
     listNoteSnapshots(note.id)
   );
   const historyPresence = useAnimatedPresence(historyOpen, 260);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiWidth, setAiWidth] = useState(360);
+  const [aiScope, setAiScope] = useState<AiTargetScope>('whole-note');
+  const [selectionRange, setSelectionRange] = useState<{
+    start: number;
+    end: number;
+  }>({ start: 0, end: 0 });
+  const [aiUndoBody, setAiUndoBody] = useState<string | null>(null);
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
@@ -154,6 +173,113 @@ export function NoteEditor({
       setSnapshots(saveNoteSnapshot(note.id, note.title, manualDraft.value));
       setManualDraft(null);
     }
+  }
+
+  useEffect(() => {
+    function handleOpenAskAi() {
+      setAiOpen(true);
+    }
+    window.addEventListener('knowted:open-ask-ai', handleOpenAskAi);
+    return () =>
+      window.removeEventListener('knowted:open-ask-ai', handleOpenAskAi);
+  }, []);
+
+  const hasSelection = selectionRange.end > selectionRange.start;
+  const codeBlockAtCursor = useMemo(
+    () => extractCodeBlockAtCursor(displayedBody, selectionRange.start),
+    [displayedBody, selectionRange.start]
+  );
+
+  const effectiveScope: AiTargetScope =
+    aiScope === 'selection' && hasSelection
+      ? 'selection'
+      : aiScope === 'code-block' && codeBlockAtCursor
+        ? 'code-block'
+        : hasSelection && aiScope === 'whole-note'
+          ? 'whole-note'
+          : aiScope === 'selection' && !hasSelection
+            ? codeBlockAtCursor
+              ? 'code-block'
+              : 'whole-note'
+            : aiScope === 'code-block' && !codeBlockAtCursor
+              ? 'whole-note'
+              : 'whole-note';
+
+  const aiTargetText = useMemo(() => {
+    if (effectiveScope === 'selection' && hasSelection) {
+      return displayedBody.slice(selectionRange.start, selectionRange.end);
+    }
+    if (effectiveScope === 'code-block' && codeBlockAtCursor) {
+      return codeBlockAtCursor.text;
+    }
+    return displayedBody;
+  }, [
+    effectiveScope,
+    hasSelection,
+    displayedBody,
+    selectionRange.start,
+    selectionRange.end,
+    codeBlockAtCursor,
+  ]);
+
+  const noteLangLabel = useMemo(() => {
+    if (effectiveScope === 'code-block' && codeBlockAtCursor) {
+      return codeBlockAtCursor.language;
+    }
+    return detectNoteLanguage(note).key;
+  }, [effectiveScope, codeBlockAtCursor, note]);
+
+  function openAskAiPanel() {
+    const ta = textareaRef.current;
+    const start = ta?.selectionStart ?? selectionRange.start;
+    const end = ta?.selectionEnd ?? selectionRange.end;
+    setSelectionRange({ start, end });
+    if (end > start) {
+      setAiScope('selection');
+    } else if (extractCodeBlockAtCursor(displayedBody, start)) {
+      setAiScope('code-block');
+    } else {
+      setAiScope('whole-note');
+    }
+    setAiOpen((prev) => !prev);
+  }
+
+  function handleApplyAiProposed(proposed: string) {
+    const prevBody = displayedBody;
+    setSnapshots(saveNoteSnapshot(note.id, note.title, prevBody));
+
+    let nextBody = proposed;
+    if (effectiveScope === 'selection' && hasSelection) {
+      nextBody =
+        prevBody.slice(0, selectionRange.start) +
+        proposed +
+        prevBody.slice(selectionRange.end);
+    } else if (effectiveScope === 'code-block' && codeBlockAtCursor) {
+      nextBody =
+        prevBody.slice(0, codeBlockAtCursor.start) +
+        proposed +
+        prevBody.slice(codeBlockAtCursor.end);
+    }
+
+    setManualDraft(null);
+    onUpdate(note.id, { body: nextBody });
+    setAiUndoBody(prevBody);
+  }
+
+  function handleAiResizeDrag(e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = aiWidth;
+    function onMove(ev: PointerEvent) {
+      const next = Math.max(260, Math.min(520, startWidth + (startX - ev.clientX)));
+      setAiWidth(next);
+    }
+    function onUp() {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    }
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
   }
 
   // Debounced syntax diagnostics for red squiggly underlines
@@ -487,6 +613,22 @@ export function NoteEditor({
 
           <button
             type="button"
+            onClick={openAskAiPanel}
+            title="Ask AI about this note"
+            aria-label="Ask AI"
+            aria-expanded={aiOpen}
+            className={`inline-flex h-8 items-center gap-1 rounded-[var(--radius-sm)] px-2.5 font-mono text-[11px] transition-colors ${
+              aiOpen
+                ? 'bg-[var(--accent-strong)] text-[var(--on-accent)]'
+                : 'bg-[var(--bg-canvas)]/75 text-[var(--text-muted)] hover:bg-[var(--bg-canvas)] hover:text-[var(--text)]'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5 stroke-[1.5]" />
+            <span className="hidden sm:inline">Ask AI</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               const updated = saveNoteSnapshot(note.id, note.title, displayedBody);
               setSnapshots(updated);
@@ -638,7 +780,13 @@ export function NoteEditor({
                   setAcSuggestions([]);
                 }}
                 onKeyUp={(e) => updateCursorLine(e.currentTarget)}
-                onSelect={(e) => updateCursorLine(e.currentTarget)}
+                onSelect={(e) => {
+                  updateCursorLine(e.currentTarget);
+                  setSelectionRange({
+                    start: e.currentTarget.selectionStart,
+                    end: e.currentTarget.selectionEnd,
+                  });
+                }}
                 onChange={(e) => {
                   commitBody(e.target.value);
                   updateCursorLine(e.currentTarget);
@@ -832,7 +980,53 @@ export function NoteEditor({
             />
           </div>
         ) : null}
+
+        {aiOpen ? (
+          <>
+            <div
+              role="separator"
+              aria-label="Resize Ask AI panel"
+              onPointerDown={handleAiResizeDrag}
+              className="hidden w-[6px] -mx-[3px] shrink-0 cursor-col-resize items-stretch justify-center md:flex"
+            >
+              <span className="w-[2px] bg-transparent transition-colors hover:bg-[var(--accent)]" />
+            </div>
+            <div
+              style={{ width: `${aiWidth}px` }}
+              className="min-h-0 w-full shrink-0 md:w-auto"
+            >
+              <CopilotPanel
+                noteId={note.id}
+                noteTitle={note.title}
+                languageLabel={noteLangLabel}
+                targetScope={effectiveScope}
+                hasSelection={hasSelection}
+                hasCodeBlock={Boolean(codeBlockAtCursor)}
+                targetText={aiTargetText}
+                onChangeScope={setAiScope}
+                onApplyProposed={handleApplyAiProposed}
+                onClose={() => {
+                  setAiOpen(false);
+                  textareaRef.current?.focus();
+                }}
+              />
+            </div>
+          </>
+        ) : null}
       </div>
+
+      <Toast
+        open={aiUndoBody !== null}
+        message="Applied to note"
+        actionLabel="Undo"
+        onAction={() => {
+          if (aiUndoBody !== null) {
+            onUpdate(note.id, { body: aiUndoBody });
+            setAiUndoBody(null);
+          }
+        }}
+        onDismiss={() => setAiUndoBody(null)}
+      />
     </div>
   );
 }

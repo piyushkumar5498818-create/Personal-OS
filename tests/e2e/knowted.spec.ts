@@ -147,4 +147,47 @@ test.describe('Knowted UI, Accessibility & Flows', () => {
       }
     }
   });
+
+  test('Ask AI docked panel: mocked diff preview, apply, undo, and axe check', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.route('**/api/ai/copilot', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          reply: 'Replaced typo with clean greeting.',
+          proposedBody: 'hello world',
+        }),
+      });
+    });
+
+    await page.goto('/');
+    await page.getByRole('button', { name: /Notes/ }).first().click();
+    await page.getByRole('button', { name: /New Note/i }).first().click();
+
+    const editor = page.locator('textarea').first();
+    await editor.fill('helo wrld');
+
+    await page.getByRole('button', { name: 'Ask AI' }).click();
+    await expect(page.getByRole('complementary', { name: 'Ask AI panel' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Fix errors' }).click();
+    await expect(page.getByText(/Proposed changes/i)).toBeVisible();
+
+    const results = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag22aa'])
+      .analyze();
+    const severe = results.violations.filter(
+      (v) => v.impact === 'serious' || v.impact === 'critical'
+    );
+    expect(severe, JSON.stringify(severe, null, 2)).toEqual([]);
+
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await expect(editor).toHaveValue('hello world');
+
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(editor).toHaveValue('helo wrld');
+  });
 });

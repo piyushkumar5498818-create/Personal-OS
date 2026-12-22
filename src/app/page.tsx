@@ -23,7 +23,6 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
-  Sparkles,
   X,
   Zap,
 } from 'lucide-react';
@@ -54,10 +53,6 @@ import {
   Toast,
 } from '@/components/ui';
 
-const FloatingGemini = dynamic(
-  () => import('@/components/floating-gemini').then((m) => m.FloatingGemini),
-  { ssr: false }
-);
 const GitWorkspace = dynamic(
   () => import('@/components/git-workspace').then((m) => m.GitWorkspace),
   { ssr: false }
@@ -157,9 +152,8 @@ export default function HomePage() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [accessibilityOpen, setAccessibilityOpen] = useState(false);
-  const [geminiOrbHidden, setGeminiOrbHidden] = useState(false);
   const [draggedPane, setDraggedPane] = useState<MainPaneId | null>(null);
-  const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
+  const [, setActiveNoteId] = useState<string | null>(null);
   const [syncPanelOpen, setSyncPanelOpen] = useState(false);
   const syncPanelPresence = useAnimatedPresence(syncPanelOpen, 300);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
@@ -1062,21 +1056,6 @@ export default function HomePage() {
     setHoverLeftOpen(false);
   }, [settings.showLeftRail, updateSettings]);
 
-  const activeNote = useMemo(
-    () =>
-      activeNoteId
-        ? items.find((i) => i.id === activeNoteId && i.type === 'note') ?? null
-        : null,
-    [activeNoteId, items]
-  );
-
-  const handleApplyCopilotBody = useCallback(
-    (noteId: string, nextBody: string) => {
-      handleUpdateItem(noteId, { body: nextBody });
-    },
-    [handleUpdateItem]
-  );
-
   const handleSwapMainPane = useCallback(
     (target: MainPaneId) => {
       if (!draggedPane || draggedPane === target) {
@@ -1608,19 +1587,6 @@ export default function HomePage() {
                   </span>
                   <span className="text-[10px] text-[var(--ink-muted)]">Cmd+K</span>
                 </button>
-                {geminiOrbHidden ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMoreMenuOpen(false);
-                      setGeminiOrbHidden(false);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[var(--accent-gold)] transition-colors hover:bg-[var(--bg-surface)]"
-                  >
-                    <Sparkles className="h-3.5 w-3.5 stroke-[1.5]" />
-                    <span>Show Gemini AI</span>
-                  </button>
-                ) : null}
               </div>
             ) : null}
           </div>
@@ -2119,15 +2085,6 @@ export default function HomePage() {
           onClose={() => setProfileDialogOpen(false)}
         />
       ) : null}
-
-      <FloatingGemini
-        items={items}
-        folders={folders}
-        activeNote={activeNote}
-        onApplyNoteBody={handleApplyCopilotBody}
-        hidden={geminiOrbHidden}
-        onHideChange={setGeminiOrbHidden}
-      />
 
       <ErrorToast />
     </div>

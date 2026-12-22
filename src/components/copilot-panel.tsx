@@ -1,196 +1,84 @@
 'use client';
 
-import { Fragment, memo, useMemo, useState } from 'react';
-import { Check, CornerDownLeft, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { Copy, Loader2, Send, Sparkles, X } from 'lucide-react';
+import { Button, IconButton, Tabs } from '@/components/ui';
 import { apiUrl } from '@/lib/api/base-url';
-import {
-  computeWorkspaceStats,
-  detectNoteLanguage,
-} from '@/lib/analytics/workspace-stats';
-import type { Folder, Item } from '@/lib/types/item';
+import { computeLineDiff } from '@/lib/ai/line-diff';
 
-interface CopilotMessage {
+export type AiTargetScope = 'selection' | 'code-block' | 'whole-note';
+
+interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
   proposedBody?: string;
-  targetNoteId?: string;
-  applied?: boolean;
+  errorType?: 'auth' | 'busy' | 'quota' | 'generic';
+  retryPrompt?: string;
 }
 
 interface CopilotPanelProps {
-  items: Item[];
-  folders: Folder[];
-  activeNote: Item | null;
-  onApplyNoteBody: (noteId: string, nextBody: string) => void;
+  noteId: string;
+  noteTitle: string;
+  languageLabel: string;
+  targetScope: AiTargetScope;
+  hasSelection: boolean;
+  hasCodeBlock: boolean;
+  targetText: string;
+  onChangeScope: (scope: AiTargetScope) => void;
+  onApplyProposed: (proposedBody: string) => void;
+  onClose: () => void;
 }
-
-function renderInlineMarkdown(text: string) {
-  // Clean up simple inline LaTeX wrappers like $O(N)$ or $10^5$ so raw $ signs don't clutter prose
-  const cleaned = text.replace(/\$([^$\n]{1,40})\$/g, '`$1`');
-  const tokens = cleaned.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
-  return tokens.map((token, idx) => {
-    if (token.startsWith('**') && token.endsWith('**') && token.length > 4) {
-      return (
-        <strong key={idx} className="font-semibold text-[var(--ink-primary)]">
-          {token.slice(2, -2)}
-        </strong>
-      );
-    }
-    if (token.startsWith('`') && token.endsWith('`') && token.length > 2) {
-      return (
-        <code
-          key={idx}
-          className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--accent-peach)]"
-        >
-          {token.slice(1, -1)}
-        </code>
-      );
-    }
-    return <Fragment key={idx}>{token}</Fragment>;
-  });
-}
-
-function FormattedCopilotText({ text }: { text: string }) {
-  // Split fenced code blocks first
-  const segments = text.split(/(```[\s\S]*?```)/g);
-
-  return (
-    <div className="space-y-2 text-[12.5px] leading-relaxed text-[var(--ink-primary)]">
-      {segments.map((seg, segIdx) => {
-        if (seg.startsWith('```') && seg.endsWith('```')) {
-          const inner = seg.slice(3, -3);
-          const firstNewline = inner.indexOf('\n');
-          const lang =
-            firstNewline >= 0 ? inner.slice(0, firstNewline).trim() : '';
-          const code =
-            firstNewline >= 0 ? inner.slice(firstNewline + 1) : inner;
-          return (
-            <div
-              key={segIdx}
-              className="overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
-            >
-              {lang ? (
-                <div className="border-b border-[var(--border-hairline)] px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
-                  {lang}
-                </div>
-              ) : null}
-              <pre className="overflow-x-auto p-2.5 font-mono text-[11px] leading-relaxed text-[var(--ink-primary)]">
-                <code>{code.trimEnd()}</code>
-              </pre>
-            </div>
-          );
-        }
-
-        const lines = seg.split(/\r?\n/);
-        return (
-          <div key={segIdx} className="space-y-1.5">
-            {lines.map((rawLine, lineIdx) => {
-              const line = rawLine.trim();
-              if (!line) return <div key={lineIdx} className="h-1" />;
-
-              const headingMatch = line.match(/^(#{1,3})\s+(.+)$/);
-              if (headingMatch) {
-                return (
-                  <p
-                    key={lineIdx}
-                    className="pt-1 font-serif text-[13px] font-semibold text-[var(--accent-gold)]"
-                  >
-                    {renderInlineMarkdown(headingMatch[2])}
-                  </p>
-                );
-              }
-
-              const bulletMatch = line.match(/^[-*]\s+(.+)$/);
-              if (bulletMatch) {
-                return (
-                  <div key={lineIdx} className="flex items-start gap-2 pl-1">
-                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-sage)]" />
-                    <span className="min-w-0 flex-1">
-                      {renderInlineMarkdown(bulletMatch[1])}
-                    </span>
-                  </div>
-                );
-              }
-
-              const numMatch = line.match(/^(\d+)\.\s+(.+)$/);
-              if (numMatch) {
-                return (
-                  <div key={lineIdx} className="flex items-start gap-2 pl-1">
-                    <span className="shrink-0 font-mono text-[11px] text-[var(--accent-peach)]">
-                      {numMatch[1]}.
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      {renderInlineMarkdown(numMatch[2])}
-                    </span>
-                  </div>
-                );
-              }
-
-              return <p key={lineIdx}>{renderInlineMarkdown(line)}</p>;
-            })}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-const QUICK_PROMPTS = [
-  { label: 'Explain Code', prompt: 'Explain what this code/note does step by step.' },
-  { label: 'Fix Errors', prompt: 'Find and fix any syntax, compile, or logic errors in this note.' },
-  { label: 'Add Comments', prompt: 'Add concise, helpful comments to the code in this note.' },
-  { label: 'Summarize', prompt: 'Summarize the key takeaways from this note and my workspace.' },
-] as const;
 
 export const CopilotPanel = memo(function CopilotPanel({
-  items,
-  folders,
-  activeNote,
-  onApplyNoteBody,
+  noteId,
+  noteTitle,
+  languageLabel,
+  targetScope,
+  hasSelection,
+  hasCodeBlock,
+  targetText,
+  onChangeScope,
+  onApplyProposed,
+  onClose,
 }: CopilotPanelProps) {
-  const [messages, setMessages] = useState<CopilotMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [pendingProposed, setPendingProposed] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
-  const stats = useMemo(
-    () => computeWorkspaceStats(items, folders),
-    [items, folders]
+  const lineCount = useMemo(
+    () => (targetText ? targetText.split(/\r?\n/).length : 0),
+    [targetText]
   );
 
-  const activeNoteMeta = useMemo(() => {
-    if (!activeNote) return null;
-    const { key, codeLines } = detectNoteLanguage(activeNote);
-    const totalLines = activeNote.body ? activeNote.body.split(/\r?\n/).length : 0;
-    return {
-      language: key,
-      lines: codeLines || totalLines,
-    };
-  }, [activeNote]);
+  const diffResult = useMemo(() => {
+    if (pendingProposed === null) return null;
+    return computeLineDiff(targetText, pendingProposed);
+  }, [pendingProposed, targetText]);
 
-  const workspaceSummary = useMemo(() => {
-    const topLangs = stats.languages
-      .slice(0, 4)
-      .map((l) => `${l.label}: ${l.count}`)
-      .join(', ');
-    return `${stats.totalNotes} notes, ${stats.totalFolders} folders, ${stats.totalLinesOfCode} lines of code (${topLangs || 'none'})`;
-  }, [stats]);
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [messages, loading, pendingProposed]);
 
-  async function sendPrompt(rawPrompt: string) {
-    const trimmed = rawPrompt.trim();
+  async function sendPrompt(promptText: string) {
+    const trimmed = promptText.trim();
     if (!trimmed || loading) return;
 
-    const userMsg: CopilotMessage = {
-      id: `u-${crypto.randomUUID()}`,
+    const userMsg: ChatMessage = {
+      id: `u-${Date.now()}`,
       role: 'user',
       text: trimmed,
     };
 
-    const nextHistory = [...messages, userMsg];
-    setMessages(nextHistory);
+    const nextMessages = [...messages, userMsg];
+    setMessages(nextMessages);
     setInput('');
-    setError(null);
+    setPendingProposed(null);
     setLoading(true);
 
     try {
@@ -199,221 +87,339 @@ export const CopilotPanel = memo(function CopilotPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           prompt: trimmed,
-          history: nextHistory.slice(-6).map((m) => ({
+          history: messages.slice(-6).map((m) => ({
             role: m.role,
             text: m.text,
           })),
-          activeNote: activeNote
-            ? {
-                id: activeNote.id,
-                title: activeNote.title || 'Untitled note',
-                body: activeNote.body,
-                language: activeNoteMeta?.language ?? 'markdown',
-              }
-            : null,
-          workspaceSummary,
+          targetScope,
+          activeNote: {
+            id: noteId,
+            title: noteTitle || 'Untitled',
+            body: targetText,
+            language: languageLabel,
+          },
         }),
       });
 
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         reply?: string;
         proposedBody?: string;
         error?: string;
       };
 
-      if (!res.ok || data.error) {
-        setError(data.error ?? `Copilot error (HTTP ${res.status}).`);
+      if (!res.ok) {
+        const errorType: ChatMessage['errorType'] =
+          res.status === 401
+            ? 'auth'
+            : res.status === 429 &&
+                (data.error ?? '').toLowerCase().includes('quota')
+              ? 'quota'
+              : res.status === 429
+                ? 'busy'
+                : 'generic';
+
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `err-${Date.now()}`,
+            role: 'assistant',
+            text: data.error || 'AI request failed.',
+            errorType,
+            retryPrompt: trimmed,
+          },
+        ]);
         return;
       }
 
-      const assistantMsg: CopilotMessage = {
-        id: `a-${crypto.randomUUID()}`,
-        role: 'assistant',
-        text: data.reply ?? 'Done.',
-        proposedBody: data.proposedBody,
-        targetNoteId: activeNote?.id,
-      };
-      setMessages((prev) => [...prev, assistantMsg]);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Unable to reach Gemini Copilot.'
-      );
+      const replyText = data.reply?.trim() || 'Done.';
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          text: replyText,
+          proposedBody: data.proposedBody,
+        },
+      ]);
+
+      if (data.proposedBody) {
+        setPendingProposed(data.proposedBody);
+      }
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `err-${Date.now()}`,
+          role: 'assistant',
+          text: 'Network error reaching AI.',
+          errorType: 'busy',
+          retryPrompt: trimmed,
+        },
+      ]);
     } finally {
       setLoading(false);
     }
   }
 
-  function handleApplyEdit(msg: CopilotMessage) {
-    if (!msg.proposedBody || !msg.targetNoteId) return;
-    onApplyNoteBody(msg.targetNoteId, msg.proposedBody);
-    setMessages((prev) =>
-      prev.map((m) => (m.id === msg.id ? { ...m, applied: true } : m))
-    );
-  }
+  const scopeLabel =
+    targetScope === 'selection'
+      ? 'selection'
+      : targetScope === 'code-block'
+        ? 'code block'
+        : 'whole note';
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[var(--bg-canvas)]">
-      {/* Live dynamic stats & active note context pill */}
-      <div className="shrink-0 border-b border-[var(--border-hairline)] px-3 py-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex h-2 w-2 rounded-full bg-[var(--accent-gold)]" />
-            <span className="font-serif text-sm font-medium text-[var(--ink-primary)]">
-              Gemini AI
-            </span>
-            <span className="font-mono text-[10px] text-[var(--ink-muted)]">
-              {stats.totalNotes} notes · {stats.totalLinesOfCode} LOC
-            </span>
-          </div>
-          {messages.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => {
-                setMessages([]);
-                setError(null);
-              }}
-              title="Clear chat"
-              aria-label="Clear Gemini AI chat"
-              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] transition-colors hover:text-[var(--ink-primary)]"
-            >
-              <Trash2 className="h-3 w-3 stroke-[1.5]" />
-            </button>
-          ) : null}
+    <aside
+      aria-label="Ask AI panel"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        }
+      }}
+      className="flex h-full min-h-0 flex-col border-l border-[var(--border)] bg-[var(--bg-surface)]"
+    >
+      {/* One-line header + scope selector */}
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
+        <div className="flex items-center gap-1.5 font-mono text-[12px] text-[var(--text)]">
+          <Sparkles className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent)]" />
+          <span>Ask AI</span>
         </div>
-
-        <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
-          {activeNote ? (
-            <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[var(--ink-primary)]">
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-sage)]" />
-              <span className="truncate">{activeNote.title || 'Untitled'}</span>
-              <span className="shrink-0 text-[var(--ink-muted)]">
-                {activeNoteMeta?.language} · {activeNoteMeta?.lines}L
-              </span>
-            </span>
-          ) : (
-            <span className="text-[var(--ink-muted)]">
-              Open a note to explain, summarize, or edit code.
-            </span>
-          )}
-          {stats.languages.slice(0, 2).map((l) => (
-            <span
-              key={l.key}
-              className="rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[var(--ink-muted)]"
-            >
-              {l.label} {l.count}
-            </span>
-          ))}
-        </div>
+        <IconButton
+          aria-label="Close Ask AI panel"
+          title="Close (Esc)"
+          onClick={onClose}
+        >
+          <X className="h-3.5 w-3.5 stroke-[1.5]" />
+        </IconButton>
       </div>
 
-      {/* Quick action pills */}
-      <div className="flex shrink-0 flex-wrap gap-1.5 px-3 py-2">
-        {QUICK_PROMPTS.map((q) => (
-          <button
-            key={q.label}
-            type="button"
-            disabled={loading}
-            onClick={() => void sendPrompt(q.prompt)}
-            className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)]/70 px-2.5 py-1 font-mono text-[10px] text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-gold)] hover:text-[var(--accent-gold)] disabled:opacity-50"
-          >
-            {q.label}
-          </button>
-        ))}
+      {/* Scope segmented control + 1-line context disclosure */}
+      <div className="space-y-1.5 border-b border-[var(--border)] px-3 py-2">
+        <Tabs
+          aria-label="AI target scope"
+          value={targetScope}
+          onChange={(next) => {
+            if (next === 'selection' && !hasSelection) return;
+            if (next === 'code-block' && !hasCodeBlock) return;
+            onChangeScope(next);
+          }}
+          options={[
+            { id: 'selection', label: hasSelection ? 'Selection' : 'Selection (none)' },
+            { id: 'code-block', label: hasCodeBlock ? 'Code block' : 'Block (none)' },
+            { id: 'whole-note', label: 'Whole note' },
+          ]}
+          className="w-full"
+        />
+        <p className="truncate font-mono text-[11px] text-[var(--text-muted)]">
+          Sending: {scopeLabel}, {lineCount} lines · {languageLabel}. Your note text is sent to Google Gemini.
+        </p>
       </div>
 
-      {/* Conversational stream */}
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-2">
-        {messages.length === 0 && !error ? (
-          <div className="pt-4 text-center">
-            <Sparkles className="mx-auto h-5 w-5 stroke-[1.5] text-[var(--accent-gold)] opacity-80" />
-            <p className="mt-2 font-sans text-xs leading-relaxed text-[var(--ink-muted)]">
-              Ask anything about the open note, fix compiler errors, or request a direct code rewrite.
-            </p>
-          </div>
-        ) : null}
+      {/* 3 Quick Action Buttons */}
+      <div className="flex flex-wrap gap-1.5 border-b border-[var(--border)] px-3 py-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={loading}
+          onClick={() => void sendPrompt('Explain this clearly and concisely.')}
+        >
+          Explain
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={loading}
+          onClick={() =>
+            void sendPrompt('Fix any bugs or errors and return the corrected code.')
+          }
+        >
+          Fix errors
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={loading}
+          onClick={() =>
+            void sendPrompt('Add concise, helpful comments to this code.')
+          }
+        >
+          Add comments
+        </Button>
+      </div>
 
-        {messages.map((msg) =>
-          msg.role === 'user' ? (
-            <div key={msg.id} className="pos-msg-in flex justify-end">
-              <div className="max-w-[88%] rounded-sm bg-[var(--bg-surface)] px-3 py-2 text-xs leading-relaxed text-[var(--ink-primary)]">
-                {msg.text}
-              </div>
-            </div>
-          ) : (
+      {/* Message List (Polite Live Region) */}
+      <div
+        ref={scrollRef}
+        aria-live="polite"
+        className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3"
+      >
+        {messages.length === 0 ? (
+          <p className="py-6 text-center text-[13px] text-[var(--text-muted)]">
+            Ask a question or pick an action above. Edits always show a diff before applying.
+          </p>
+        ) : (
+          messages.map((msg) => (
             <div
               key={msg.id}
-              className="pos-msg-in border-l-2 border-[var(--accent-gold)]/70 pl-3 text-xs text-[var(--ink-primary)]"
+              className={`rounded-[var(--radius-sm)] border p-2.5 text-[13px] leading-relaxed ${
+                msg.role === 'user'
+                  ? 'ml-4 border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text)]'
+                  : msg.errorType
+                    ? 'mr-2 border-[var(--danger)]/50 bg-[var(--bg-canvas)] text-[var(--danger)]'
+                    : 'mr-2 border-[var(--border)] bg-[var(--bg-raised)] text-[var(--text)]'
+              }`}
             >
-              <FormattedCopilotText text={msg.text} />
-
-              {msg.proposedBody ? (
-                <div className="mt-2.5 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
-                  <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-2.5 py-1.5 font-mono text-[10px]">
-                    <span className="text-[var(--accent-peach)]">
-                      Suggested Edit
-                    </span>
-                    <button
-                      type="button"
-                      disabled={msg.applied}
-                      onClick={() => handleApplyEdit(msg)}
-                      className={`inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-[10px] font-medium transition-colors ${
-                        msg.applied
-                          ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
-                          : 'border-[var(--accent-sage)] text-[var(--accent-sage)] hover:bg-[var(--accent-sage)] hover:text-[var(--on-accent)]'
-                      }`}
-                    >
-                      <Check className="h-3 w-3 stroke-[1.5]" />
-                      <span>{msg.applied ? 'Applied' : 'Apply to Note'}</span>
-                    </button>
-                  </div>
-                  <pre className="max-h-44 overflow-auto p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre text-[var(--ink-primary)]">
-                    {msg.proposedBody}
-                  </pre>
+              <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+              {msg.errorType === 'auth' ? (
+                <div className="mt-2">
+                  <Link
+                    href="/login"
+                    className="inline-flex min-h-[28px] items-center rounded-[var(--radius-sm)] border border-[var(--accent)] px-2.5 font-mono text-[11px] text-[var(--accent)] hover:bg-[var(--bg-surface)]"
+                  >
+                    Sign in
+                  </Link>
+                </div>
+              ) : null}
+              {msg.errorType === 'busy' && msg.retryPrompt ? (
+                <div className="mt-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void sendPrompt(msg.retryPrompt!)}
+                  >
+                    Retry
+                  </Button>
                 </div>
               ) : null}
             </div>
-          )
+          ))
         )}
 
         {loading ? (
-          <div className="pos-msg-in flex items-center gap-2 border-l-2 border-[var(--accent-gold)]/50 pl-3 font-mono text-[11px] text-[var(--accent-gold)]">
-            <RefreshCw className="h-3.5 w-3.5 animate-spin stroke-[1.5]" />
+          <div className="flex items-center gap-2 font-mono text-[12px] text-[var(--text-muted)]">
+            <Loader2 className="h-3.5 w-3.5 animate-spin stroke-[1.5]" />
             <span>Thinking...</span>
           </div>
         ) : null}
 
-        {error ? (
-          <div className="border-l-2 border-[var(--accent-terracotta)] pl-3 font-mono text-[11px] text-[var(--accent-terracotta)]">
-            {error}
+        {/* Safe Diff Preview */}
+        {pendingProposed !== null && diffResult ? (
+          <div className="rounded-[var(--radius-md)] border border-[var(--accent)]/60 bg-[var(--bg-canvas)] p-2.5">
+            <div className="mb-2 flex items-center justify-between gap-2 font-mono text-[11px]">
+              <span className="text-[var(--text)]">
+                Proposed changes (+{diffResult.addedCount} / -
+                {diffResult.removedCount})
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setPendingProposed(null)}
+                >
+                  Discard
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    onApplyProposed(pendingProposed);
+                    setPendingProposed(null);
+                  }}
+                >
+                  Apply
+                </Button>
+              </div>
+            </div>
+
+            {diffResult.tooLarge ? (
+              <div className="space-y-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-2.5 text-[12px] text-[var(--text-muted)]">
+                <p>Large change: apply the full body or copy the text.</p>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    void navigator.clipboard.writeText(pendingProposed)
+                  }
+                >
+                  <Copy className="h-3 w-3 stroke-[1.5]" />
+                  <span>Copy proposed text</span>
+                </Button>
+              </div>
+            ) : (
+              <div className="max-h-56 overflow-y-auto rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] font-mono text-[11px]">
+                {diffResult.lines.map((line, idx) => (
+                  <div
+                    key={idx}
+                    className={`flex gap-2 px-2 py-0.5 ${
+                      line.type === 'add'
+                        ? 'bg-[var(--success)]/10 text-[var(--success)]'
+                        : line.type === 'remove'
+                          ? 'bg-[var(--danger)]/10 text-[var(--danger)]'
+                          : 'text-[var(--text-muted)]'
+                    }`}
+                  >
+                    <span className="sr-only">
+                      {line.type === 'add'
+                        ? 'Added'
+                        : line.type === 'remove'
+                          ? 'Removed'
+                          : 'Context'}
+                    </span>
+                    <span aria-hidden="true" className="w-3 shrink-0 select-none">
+                      {line.type === 'add'
+                        ? '+'
+                        : line.type === 'remove'
+                          ? '-'
+                          : ' '}
+                    </span>
+                    <span className="whitespace-pre-wrap break-all">
+                      {line.text || ' '}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         ) : null}
       </div>
 
-      {/* Prompt composer */}
+      {/* Single Composer */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
           void sendPrompt(input);
         }}
-        className="flex shrink-0 items-center gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/50 p-2.5"
+        className="border-t border-[var(--border)] p-2.5"
       >
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask Gemini AI or request an edit..."
-          aria-label="Ask Gemini AI"
-          className="h-8 min-w-0 flex-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-gold)] focus:outline-none"
-        />
-        <button
-          type="submit"
-          disabled={loading || !input.trim()}
-          aria-label="Send to Gemini AI"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)] transition-opacity hover:opacity-90 disabled:opacity-40"
-        >
-          <CornerDownLeft className="h-3.5 w-3.5 stroke-[1.5]" />
-        </button>
+        <div className="flex items-end gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-canvas)] p-1.5 focus-within:border-[var(--accent)]">
+          <textarea
+            rows={2}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                e.preventDefault();
+                void sendPrompt(input);
+              }
+            }}
+            placeholder="Ask AI... (⌘/Ctrl+Enter)"
+            aria-label="Ask AI prompt"
+            className="min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1 text-[13px] text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none"
+          />
+          <IconButton
+            type="submit"
+            variant="primary"
+            size="sm"
+            disabled={loading || !input.trim()}
+            aria-label="Send AI prompt"
+            title="Send (Cmd/Ctrl+Enter)"
+          >
+            <Send className="h-3.5 w-3.5 stroke-[1.5]" />
+          </IconButton>
+        </div>
       </form>
-    </div>
+    </aside>
   );
 });

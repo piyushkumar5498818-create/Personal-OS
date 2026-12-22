@@ -259,14 +259,6 @@ create table if not exists public.feedback (
   created_at timestamptz not null default timezone('utc', now())
 );
 
-alter table public.feedback enable row level security;
-
-drop policy if exists "feedback_insert_anyone" on public.feedback;
-create policy "feedback_insert_anyone"
-  on public.feedback
-  for insert
-  to anon, authenticated
-  with check (true);
 
 -- Standalone user profiles (private by default, case-insensitive unique handle)
 create table if not exists public.profiles (
@@ -320,3 +312,36 @@ create policy "profiles_delete_own"
   for delete
   to authenticated
   using ((select auth.uid()) = id);
+
+-- Per-user daily AI request counter (50/day limit enforced by /api/ai/copilot)
+create table if not exists public.ai_usage (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  day date not null default (timezone('utc', now())::date),
+  count integer not null default 0 check (count >= 0),
+  primary key (user_id, day)
+);
+
+alter table public.ai_usage enable row level security;
+alter table public.ai_usage force row level security;
+
+drop policy if exists "ai_usage_select_own" on public.ai_usage;
+create policy "ai_usage_select_own"
+  on public.ai_usage
+  for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "ai_usage_insert_own" on public.ai_usage;
+create policy "ai_usage_insert_own"
+  on public.ai_usage
+  for insert
+  to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "ai_usage_update_own" on public.ai_usage;
+create policy "ai_usage_update_own"
+  on public.ai_usage
+  for update
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);

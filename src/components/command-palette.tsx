@@ -162,6 +162,18 @@ export function CommandPalette({
           onClose();
         },
       },
+      {
+        id: 'ask-ai-note',
+        label: 'Ask AI about this note',
+        hint: 'AI',
+        run: () => {
+          onSelectSection('notes');
+          onClose();
+          window.setTimeout(() => {
+            window.dispatchEvent(new CustomEvent('knowted:open-ask-ai'));
+          }, 40);
+        },
+      },
       ...NAV_SECTIONS.map((nav) => ({
         id: `nav-${nav.section}`,
         label: `Go to ${nav.label}`,

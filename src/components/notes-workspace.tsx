@@ -17,6 +17,7 @@ import type { HtmlPreviewPayload } from '@/components/code-block-renderer';
 import { FolderTree } from '@/components/folder-tree';
 import { NoteEditor } from '@/components/note-editor';
 import { ResizeHandle } from '@/components/resize-handle';
+import { EmptyState } from '@/components/ui';
 import dynamic from 'next/dynamic';
 import type { TerminalOutputPayload } from '@/components/terminal-panel';
 
@@ -471,18 +472,13 @@ export function NotesWorkspace({
               } min-h-0 flex-1 overflow-y-auto divide-y divide-[var(--border-hairline)]`}
             >
               {visibleNotes.length === 0 ? (
-                <div className="px-4 py-8 text-center">
-                  <p className="font-serif text-sm text-[var(--ink-primary)]">
-                    No notes in this folder.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => handleCreateNoteInFolder(targetCreateFolderId)}
-                    className="mt-3 inline-flex h-8 items-center gap-1.5 border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-3 font-mono text-xs text-[var(--on-accent)] hover:opacity-90"
-                  >
-                    <FilePlus className="h-3.5 w-3.5 stroke-[1.5]" />
-                    <span>New Note Here</span>
-                  </button>
+                <div className="p-3">
+                  <EmptyState
+                    title="No notes here"
+                    description="Create a note in this folder or import files from your computer."
+                    actionLabel="New Note"
+                    onAction={() => handleCreateNoteInFolder(targetCreateFolderId)}
+                  />
                 </div>
               ) : (
                 <>
@@ -496,9 +492,21 @@ export function NotesWorkspace({
                         key={note.id}
                         type="button"
                         onClick={() => openNoteTab(note.id)}
-                        className={`block w-full px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent-sage)] ${
+                        onKeyDown={(e) => {
+                          if (e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            (e.currentTarget.nextElementSibling as HTMLElement | null)?.focus();
+                          } else if (e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus();
+                          } else if (e.key === 'Delete' || e.key === 'Backspace') {
+                            e.preventDefault();
+                            onDeleteNote(note);
+                          }
+                        }}
+                        className={`kt-row-enter block w-full px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)] ${
                           isSelected
-                            ? 'bg-[var(--bg-surface)] border-l-2 border-l-[var(--accent-sage)]'
+                            ? 'bg-[var(--bg-surface)] border-l-2 border-l-[var(--accent-strong)]'
                             : 'hover:bg-[var(--bg-surface)]'
                         }`}
                       >

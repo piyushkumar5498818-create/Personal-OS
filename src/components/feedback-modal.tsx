@@ -1,9 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { Check, Copy, MessageSquarePlus, Star, X } from 'lucide-react';
+import { Check, Copy, Star } from 'lucide-react';
+import { Button, Dialog } from '@/components/ui';
 import { apiUrl } from '@/lib/api/base-url';
-import { useAnimatedPresence } from '@/lib/ui/use-animated-presence';
 
 interface FeedbackModalProps {
   open: boolean;
@@ -18,7 +18,6 @@ export function FeedbackModal({
   userEmail,
   onClose,
 }: FeedbackModalProps) {
-  const { mounted, closing } = useAnimatedPresence(open, 300);
   const [testerName, setTesterName] = useState('');
   const [platform, setPlatform] = useState<'Web' | 'macOS .dmg' | 'Android .apk'>('Web');
   const [rating, setRating] = useState(5);
@@ -27,8 +26,6 @@ export function FeedbackModal({
   const [submittedNote, setSubmittedNote] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  if (!mounted) return null;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -92,132 +89,103 @@ export function FeedbackModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Send Tester Feedback"
-      onClick={onClose}
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-[#1B1815]/75 px-4 ${
-        closing ? 'pos-backdrop-out' : 'pos-backdrop-in'
-      }`}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-md rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] ${
-          closing ? 'pos-pop-out' : 'pos-pop-in'
-        }`}
-      >
-        <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3">
-          <div className="flex items-center gap-2">
-            <MessageSquarePlus className="h-4 w-4 stroke-[1.5] text-[var(--accent-peach)]" />
-            <h2 className="font-serif text-base font-medium text-[var(--ink-primary)]">
-              Tester Feedback
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close feedback modal"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+    <Dialog open={open} onClose={onClose} title="Tester Feedback">
+      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+        <div className="grid grid-cols-2 gap-2">
+          <input
+            type="text"
+            value={testerName}
+            onChange={(e) => setTesterName(e.target.value)}
+            placeholder="Your name"
+            aria-label="Your name"
+            className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-[13px] text-[var(--text)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+          />
+          <select
+            value={platform}
+            onChange={(e) =>
+              setPlatform(e.target.value as 'Web' | 'macOS .dmg' | 'Android .apk')
+            }
+            aria-label="Platform"
+            className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 font-mono text-[12px] text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
           >
-            <X className="h-3.5 w-3.5 stroke-[1.5]" />
-          </button>
+            <option value="Web">Web</option>
+            <option value="macOS .dmg">macOS .dmg</option>
+            <option value="Android .apk">Android .apk</option>
+          </select>
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3 p-4">
-          <div className="grid grid-cols-2 gap-2">
-            <input
-              type="text"
-              value={testerName}
-              onChange={(e) => setTesterName(e.target.value)}
-              placeholder="Your name"
-              className="h-9 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
-            />
-            <select
-              value={platform}
-              onChange={(e) =>
-                setPlatform(e.target.value as 'Web' | 'macOS .dmg' | 'Android .apk')
-              }
-              aria-label="Platform"
-              className="h-9 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
-            >
-              <option value="Web">Web</option>
-              <option value="macOS .dmg">macOS .dmg</option>
-              <option value="Android .apk">Android .apk</option>
-            </select>
+        <div className="flex items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2">
+          <span className="font-mono text-[12px] text-[var(--text-muted)]">
+            Experience Rating
+          </span>
+          <div className="flex items-center gap-1">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <button
+                key={n}
+                type="button"
+                onClick={() => setRating(n)}
+                aria-label={`Rate ${n} out of 5`}
+                className="p-0.5"
+              >
+                <Star
+                  className={`h-4 w-4 ${
+                    n <= rating
+                      ? 'fill-[var(--warning)] text-[var(--warning)]'
+                      : 'text-[var(--text-muted)]'
+                  }`}
+                />
+              </button>
+            ))}
           </div>
+        </div>
 
-          <div className="flex items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]/50 px-3 py-2">
-            <span className="font-mono text-[11px] text-[var(--ink-muted)]">
-              Experience Rating
-            </span>
-            <div className="flex items-center gap-1">
-              {[1, 2, 3, 4, 5].map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  onClick={() => setRating(n)}
-                  aria-label={`Rate ${n} out of 5`}
-                  className="p-0.5"
-                >
-                  <Star
-                    className={`h-4 w-4 ${
-                      n <= rating
-                        ? 'fill-[var(--accent-gold)] text-[var(--accent-gold)]'
-                        : 'text-[var(--ink-muted)]'
-                    }`}
-                  />
-                </button>
-              ))}
-            </div>
+        <textarea
+          required
+          rows={4}
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          placeholder="What worked well? Any bugs, lag, or confusing UI?"
+          aria-label="Feedback message"
+          className="w-full resize-none rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-3 text-[13px] leading-relaxed text-[var(--text)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+        />
+
+        {submittedNote ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--success)]/50 bg-[var(--bg-surface)] px-3 py-2 font-mono text-[12px] text-[var(--success)]"
+          >
+            <Check className="h-3.5 w-3.5 shrink-0" />
+            <span>{submittedNote}</span>
           </div>
+        ) : null}
 
-          <textarea
-            required
-            rows={4}
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            placeholder="What worked well? Any bugs, lag, or confusing UI?"
-            className="w-full resize-none rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 text-xs leading-relaxed text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
-          />
+        {error ? (
+          <p role="alert" className="font-mono text-[12px] text-[var(--danger)]">
+            {error}
+          </p>
+        ) : null}
 
-          {submittedNote ? (
-            <div className="flex items-center gap-2 rounded-lg border border-[var(--accent-sage)]/50 bg-[var(--bg-surface)] px-3 py-2 font-mono text-[11px] text-[var(--accent-sage)]">
-              <Check className="h-3.5 w-3.5 shrink-0" />
-              <span>{submittedNote}</span>
-            </div>
-          ) : null}
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <Button variant="secondary" size="md" onClick={handleCopyReport}>
+            {copied ? (
+              <Check className="h-3.5 w-3.5 text-[var(--success)]" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
+            <span>{copied ? 'Copied' : 'Copy Report'}</span>
+          </Button>
 
-          {error ? (
-            <p className="font-mono text-[11px] text-[var(--accent-terracotta)]">
-              {error}
-            </p>
-          ) : null}
-
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <button
-              type="button"
-              onClick={handleCopyReport}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 font-mono text-[11px] text-[var(--ink-primary)] hover:border-[var(--accent-peach)]"
-            >
-              {copied ? (
-                <Check className="h-3.5 w-3.5 text-[var(--accent-sage)]" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" />
-              )}
-              <span>{copied ? 'Copied' : 'Copy Report'}</span>
-            </button>
-
-            <button
-              type="submit"
-              disabled={submitting || !message.trim()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent-sage)] px-4 font-mono text-[11px] font-medium text-[var(--on-accent)] hover:opacity-90 disabled:opacity-40"
-            >
-              <span>{submitting ? 'Sending...' : 'Submit Feedback'}</span>
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+          <Button
+            type="submit"
+            variant="primary"
+            size="md"
+            disabled={submitting || !message.trim()}
+          >
+            {submitting ? 'Sending...' : 'Submit Feedback'}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

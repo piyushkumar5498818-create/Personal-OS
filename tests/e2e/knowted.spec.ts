@@ -2,9 +2,22 @@ import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
 test.describe('Knowted UI, Accessibility & Flows', () => {
+  test('unauthenticated visitor redirects to /login unless in local mode', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await expect(page).toHaveURL(/\/login$/);
+    await page.getByRole('button', { name: /Continue offline/i }).click();
+    await expect(page).toHaveURL(/\/$/);
+  });
+
   test('desktop home passes axe with zero serious/critical violations', async ({
     page,
   }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem('knowted:local-mode', '1');
+    });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     await page.waitForSelector('aside[aria-label="Primary navigation"]');
@@ -41,6 +54,9 @@ test.describe('Knowted UI, Accessibility & Flows', () => {
   test('capture inline prefix chips, save, and draft persistence', async ({
     page,
   }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem('knowted:local-mode', '1');
+    });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
 
@@ -66,6 +82,9 @@ test.describe('Knowted UI, Accessibility & Flows', () => {
   test('keyboard navigation: command palette opens with shortcut and closes on Escape', async ({
     page,
   }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem('knowted:local-mode', '1');
+    });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     await page.waitForSelector('aside[aria-label="Primary navigation"]');
@@ -78,6 +97,9 @@ test.describe('Knowted UI, Accessibility & Flows', () => {
   });
 
   test('reduced motion honors prefers-reduced-motion', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem('knowted:local-mode', '1');
+    });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
     const motionFast = await page.evaluate(() =>
@@ -91,6 +113,9 @@ test.describe('Knowted UI, Accessibility & Flows', () => {
   test('mobile bottom bar (+) capture sheet and More sheet pass axe', async ({
     page,
   }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem('knowted:local-mode', '1');
+    });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/');
 
@@ -130,6 +155,7 @@ test.describe('Knowted UI, Accessibility & Flows', () => {
 
     for (const theme of ['evening', 'paper'] as const) {
       await page.addInitScript((t) => {
+        window.localStorage.setItem('knowted:local-mode', '1');
         window.localStorage.setItem(
           'personal-os:workspace-settings-v2',
           JSON.stringify({ theme: t })
@@ -151,6 +177,9 @@ test.describe('Knowted UI, Accessibility & Flows', () => {
   test('Ask AI docked panel: mocked diff preview, apply, undo, and axe check', async ({
     page,
   }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem('knowted:local-mode', '1');
+    });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.route('**/api/ai/copilot', async (route) => {
       await route.fulfill({

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Check, Loader2 } from 'lucide-react';
@@ -16,6 +16,15 @@ export default function LoginPage() {
   const [succeeded, setSucceeded] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    void supabase.auth.getUser().then(({ data }) => {
+      if (data.user) {
+        router.replace('/');
+      }
+    });
+  }, [router]);
 
   async function handleSubmit(mode: 'signin' | 'signup') {
     if (!email.trim()) {
@@ -219,6 +228,18 @@ export default function LoginPage() {
           className="w-full"
         >
           Continue with Google
+        </Button>
+
+        <Button
+          variant="ghost"
+          size="md"
+          onClick={() => {
+            window.localStorage.setItem('knowted:local-mode', '1');
+            router.push('/');
+          }}
+          className="mt-2 w-full"
+        >
+          Continue offline (Local only)
         </Button>
       </div>
     </main>

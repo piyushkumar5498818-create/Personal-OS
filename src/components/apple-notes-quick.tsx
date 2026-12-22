@@ -23,6 +23,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { formatTimestamp } from '@/lib/items/constants';
+import { EmptyState } from '@/components/ui';
 import type { Folder, Item } from '@/lib/types/item';
 
 interface AppleNotesQuickProps {
@@ -394,6 +395,7 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
     }
   }
   const [viewMode, setViewMode] = useState<'split' | 'gallery'>('split');
+  const [visibleLimit, setVisibleLimit] = useState(80);
   const [editorMode, setEditorMode] = useState<'edit' | 'clean'>('edit');
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
@@ -607,7 +609,8 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
               type="button"
               onClick={() => setNewFolderParentId(folder.id)}
               title="Add subfolder"
-              className="hidden h-5 w-5 items-center justify-center rounded text-[var(--ink-muted)] hover:text-[var(--accent-sage)] group-hover:inline-flex"
+              aria-label={`Add subfolder inside ${folder.name}`}
+              className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--text-muted)] opacity-100 transition-opacity hover:text-[var(--accent)] md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
             >
               <FolderPlus className="h-3 w-3" />
             </button>
@@ -618,7 +621,8 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
                 onDeleteNotesFolder(folder.id);
               }}
               title="Delete folder"
-              className="hidden h-5 w-5 items-center justify-center rounded text-[var(--ink-muted)] hover:text-[var(--accent-terracotta)] group-hover:inline-flex"
+              aria-label={`Delete folder ${folder.name}`}
+              className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--text-muted)] opacity-100 transition-opacity hover:text-[var(--danger)] md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
             >
               <Trash2 className="h-3 w-3" />
             </button>
@@ -646,12 +650,24 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
           setSelectedId(item.id);
           if (viewMode === 'gallery') setViewMode('split');
         }}
-        className={`w-full rounded-xl border p-3 text-left transition-colors ${
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            (e.currentTarget.nextElementSibling as HTMLElement | null)?.focus();
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus();
+          } else if (e.key === 'Delete' || e.key === 'Backspace') {
+            e.preventDefault();
+            onDeleteItem(item);
+          }
+        }}
+        className={`kt-row-enter w-full rounded-[var(--radius-sm)] border p-3 text-left transition-colors ${
           viewMode === 'gallery'
-            ? 'flex h-36 flex-col justify-between border-[var(--border-hairline)] bg-[var(--bg-surface)]/70 hover:border-[var(--accent-gold)]'
+            ? 'flex h-36 flex-col justify-between border-[var(--border)] bg-[var(--bg-surface)]/70 hover:border-[var(--accent)]'
             : isSelected
-              ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)]/15'
-              : 'border-transparent hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)]/60'
+              ? 'border-[var(--accent)] bg-[var(--bg-raised)]'
+              : 'border-transparent hover:border-[var(--border)] hover:bg-[var(--bg-surface)]/60'
         }`}
       >
         <div className="min-w-0">
@@ -1011,9 +1027,12 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
               {/* Notes List */}
               <div className="min-h-0 flex-1 overflow-y-auto p-2">
                 {filtered.length === 0 ? (
-                  <p className="px-2 py-8 text-center font-mono text-xs text-[var(--ink-muted)]">
-                    No notes in this folder yet.
-                  </p>
+                  <EmptyState
+                    title="No captures yet"
+                    description="Press N to capture your first thought or paste code."
+                    actionLabel="New Capture"
+                    onAction={handleCreateNew}
+                  />
                 ) : (
                   <div className="space-y-3">
                     {pinnedNotes.length > 0 ? (
@@ -1030,7 +1049,16 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
                           Notes
                         </p>
                       ) : null}
-                      {regularNotes.map(renderNoteCard)}
+                      {regularNotes.slice(0, visibleLimit).map(renderNoteCard)}
+                      {regularNotes.length > visibleLimit ? (
+                        <button
+                          type="button"
+                          onClick={() => setVisibleLimit((prev) => prev + 80)}
+                          className="w-full py-2 text-center font-mono text-[11px] text-[var(--accent)] hover:underline"
+                        >
+                          Show 80 more ({regularNotes.length - visibleLimit} remaining)
+                        </button>
+                      ) : null}
                     </div>
                   </div>
                 )}

@@ -77,8 +77,8 @@ export function AccessibilityModal({
               <h2 className="font-serif text-base font-medium text-[var(--ink-primary)]">
                 Accessibility &amp; Appearance
               </h2>
-              <p className="font-mono text-[11px] text-[var(--ink-muted)]">
-                10 themes, hover-reveal delay, auto-hide rails &amp; panel widths
+              <p className="font-mono text-[11px] text-[var(--text-muted)]">
+                Curated themes, spacing density, &amp; editor preferences
               </p>
             </div>
           </div>

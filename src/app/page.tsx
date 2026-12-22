@@ -28,7 +28,6 @@ import {
 } from 'lucide-react';
 import { AccessibilityModal } from '@/components/accessibility-modal';
 import { AgendaView } from '@/components/agenda-view';
-import { AuthModal } from '@/components/auth-modal';
 import { CommandPalette } from '@/components/command-palette';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { ErrorToast } from '@/components/error-toast';
@@ -149,7 +148,6 @@ export default function HomePage() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [accessibilityOpen, setAccessibilityOpen] = useState(false);
   const [draggedPane, setDraggedPane] = useState<MainPaneId | null>(null);
@@ -304,6 +302,19 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
+    if (!authReady) return;
+    if (user) return;
+    try {
+      const localMode = window.localStorage.getItem('knowted:local-mode') === '1';
+      if (!localMode) {
+        router.replace('/login');
+      }
+    } catch {
+      router.replace('/login');
+    }
+  }, [authReady, user, router]);
+
+  useEffect(() => {
     if (!user?.id) return;
     const timer = window.setTimeout(() => {
       void refreshCalendar();
@@ -408,11 +419,6 @@ export default function HomePage() {
           setAccessibilityOpen(false);
           return;
         }
-        if (authModalOpen) {
-          e.preventDefault();
-          setAuthModalOpen(false);
-          return;
-        }
         if (paletteOpen) {
           e.preventDefault();
           setPaletteOpen(false);
@@ -426,7 +432,6 @@ export default function HomePage() {
 
       if (
         paletteOpen ||
-        authModalOpen ||
         accessibilityOpen ||
         isTypingTarget(e.target) ||
         e.metaKey ||
@@ -456,7 +461,6 @@ export default function HomePage() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     paletteOpen,
-    authModalOpen,
     accessibilityOpen,
     focusCapture,
     settings.showLeftRail,
@@ -1189,7 +1193,7 @@ export default function HomePage() {
                 if (user) {
                   setSyncPanelOpen((prev) => !prev);
                 } else {
-                  setAuthModalOpen(true);
+                  router.push('/login');
                 }
               }}
               title={
@@ -1880,7 +1884,7 @@ export default function HomePage() {
                   isSignedIn={Boolean(user)}
                   searchQuery={searchQuery}
                   onRefreshCalendar={() => void refreshCalendar()}
-                  onOpenAuth={() => setAuthModalOpen(true)}
+                  onOpenAuth={() => router.push('/login')}
                   onCreateDeadline={handleCreateTask}
                   onToggleComplete={handleToggleComplete}
                   onUpdate={handleUpdateItem}
@@ -2057,11 +2061,6 @@ export default function HomePage() {
         onExportBackup={handleExportBackup}
         onImportBackup={handleImportBackup}
         onClose={() => setAccessibilityOpen(false)}
-      />
-
-      <AuthModal
-        open={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
       />
 
       <FeedbackModal

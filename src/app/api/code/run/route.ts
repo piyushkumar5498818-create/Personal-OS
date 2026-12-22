@@ -544,12 +544,16 @@ export async function POST(request: Request) {
       );
 
       const traceSteps: DebugTraceStep[] = [];
-      if (debug && breakpoints.length > 0 && isMac) {
+      if (debug && isMac) {
         const lldbBin = await findFirstExecutable(['/usr/bin/lldb']);
         if (lldbBin) {
           const lldbArgs = ['-b', binaryPath];
-          for (const bp of breakpoints.slice(0, 5)) {
-            lldbArgs.push('-o', `breakpoint set --line ${bp}`);
+          if (breakpoints.length > 0) {
+            for (const bp of breakpoints.slice(0, 5)) {
+              lldbArgs.push('-o', `breakpoint set --line ${bp}`);
+            }
+          } else {
+            lldbArgs.push('-o', 'breakpoint set --name main');
           }
           lldbArgs.push('-o', 'run', '-o', 'bt', '-o', 'frame variable', '-o', 'continue');
           const lldbRes = await runProcess(lldbBin, lldbArgs, {
@@ -571,13 +575,23 @@ export async function POST(request: Request) {
             if (varM) {
               traceSteps.push({
                 step: traceSteps.length + 1,
-                line: breakpoints[0],
-                fn: '[BP] lldb',
+                line: breakpoints[0] ?? 1,
+                fn: breakpoints.length > 0 ? '[BP] lldb' : 'main',
                 locals: `${varM[2]} = ${varM[3].trim()}`,
               });
             }
           }
         }
+      }
+
+      if (debug && callStack.length === 0) {
+        callStack.push({
+          index: 0,
+          fn: 'main ()',
+          file: language === 'c' ? 'main.c' : 'main.cpp',
+          line: breakpoints[0] ?? 1,
+          snippet: run.exitCode === 0 ? 'Exited normally (0)' : 'Runtime stop',
+        });
       }
 
       return NextResponse.json({

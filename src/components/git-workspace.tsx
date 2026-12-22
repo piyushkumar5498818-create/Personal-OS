@@ -377,36 +377,41 @@ export function GitWorkspace({
               </button>
             ) : null}
 
-            <div className="flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[11px]">
-              {(mode === 'sandbox'
-                ? ([
-                    { id: 'sandbox', label: 'Sandbox' },
-                    { id: 'graph', label: 'Sandbox Graph' },
-                  ] as const)
-                : ([
+            {mode === 'inspector' ? (
+              <div className="flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[11px]">
+                {(
+                  [
                     { id: 'repo', label: 'Repo Inspector' },
                     { id: 'graph', label: 'Branch Graph' },
-                  ] as const)
-              ).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => {
-                    setTab(t.id);
-                    if (mode === 'sandbox' && t.id === 'graph') {
-                      setGraphSource('sandbox');
-                    }
-                  }}
-                  className={`rounded-full px-3 py-1 transition-all duration-200 ${
-                    tab === t.id
-                      ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
-                      : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setTab(t.id)}
+                    className={`rounded-full px-3 py-1 transition-all duration-200 ${
+                      tab === t.id
+                        ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  executeCommand('git reset');
+                  setLog([]);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 font-mono text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              >
+                <RotateCcw className="h-3 w-3 stroke-[1.5]" />
+                <span>Reset Sandbox</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -820,49 +825,19 @@ export function GitWorkspace({
         ) : tab === 'graph' ? (
           <div key="graph" className="pos-flow-in flex min-h-0 flex-1 flex-col">
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-3 py-2 font-mono text-[11px]">
-              <div className="flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGraphSource('local');
-                    setSelectedCommitHash(null);
-                    if (!repoData && !repoLoading) void inspectLocalRepo();
-                  }}
-                  className={`rounded-full px-2.5 py-0.5 text-[10px] ${
-                    graphSource === 'local'
-                      ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
-                      : 'text-[var(--ink-muted)]'
-                  }`}
-                >
-                  Repo Commit Graph
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGraphSource('sandbox');
-                    setSelectedCommitHash(null);
-                  }}
-                  className={`rounded-full px-2.5 py-0.5 text-[10px] ${
-                    graphSource === 'sandbox'
-                      ? 'bg-[var(--accent-peach)] text-[#1B1815]'
-                      : 'text-[var(--ink-muted)]'
-                  }`}
-                >
-                  Sandbox Graph
-                </button>
-              </div>
-              {graphSource === 'local' ? (
-                <button
-                  type="button"
-                  onClick={() => void inspectLocalRepo()}
-                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[10px] text-[var(--ink-primary)]"
-                >
-                  <RefreshCw
-                    className={`h-3 w-3 stroke-[1.5] ${repoLoading ? 'animate-spin' : ''}`}
-                  />
-                  <span>Refresh</span>
-                </button>
-              ) : null}
+              <span className="rounded-full bg-[var(--accent-sage)]/15 px-2.5 py-0.5 text-[10px] text-[var(--accent-sage)]">
+                Repository Commit &amp; Branch Graph
+              </span>
+              <button
+                type="button"
+                onClick={() => void inspectLocalRepo()}
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[10px] text-[var(--ink-primary)]"
+              >
+                <RefreshCw
+                  className={`h-3 w-3 stroke-[1.5] ${repoLoading ? 'animate-spin' : ''}`}
+                />
+                <span>Refresh</span>
+              </button>
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto p-3 font-mono text-xs">
@@ -1021,138 +996,300 @@ export function GitWorkspace({
           </div>
         ) : (
           <div key="sandbox" className="pos-flow-in flex min-h-0 flex-1 flex-col">
-            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-2 font-mono text-[11px]">
-              <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[var(--accent-sage)]">
-                HEAD: {gitState.initialized ? gitState.head : 'uninitialized'}
+            {/* Learner Progress Checklist */}
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 px-4 py-2 font-mono text-[10px]">
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  {
+                    step: '1. Initialize',
+                    done: gitState.initialized,
+                    cmd: 'git init',
+                  },
+                  {
+                    step: '2. Stage Files',
+                    done: gitState.stagedFiles.length > 0 || gitState.commits.length > 0,
+                    cmd: 'git add .',
+                  },
+                  {
+                    step: '3. Commit',
+                    done: gitState.commits.length > 0,
+                    cmd: 'git commit -m "init"',
+                  },
+                  {
+                    step: '4. Branch',
+                    done: Object.keys(gitState.branches).length > 1,
+                    cmd: 'git checkout -b feature',
+                  },
+                ].map((m) => (
+                  <button
+                    key={m.step}
+                    type="button"
+                    onClick={() => executeCommand(m.cmd)}
+                    title={`Click to run: ${m.cmd}`}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 transition-colors ${
+                      m.done
+                        ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)]/15 text-[var(--accent-sage)]'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-muted)] hover:border-[var(--accent-peach)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    <span>{m.done ? '✓' : '○'}</span>
+                    <span>{m.step}</span>
+                  </button>
+                ))}
+              </div>
+              <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[var(--accent-peach)]">
+                HEAD → {gitState.initialized ? gitState.head : 'uninitialized'}
               </span>
-              <button
-                type="button"
-                onClick={() => executeCommand('git reset')}
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-              >
-                <RotateCcw className="h-3 w-3 stroke-[1.5]" />
-                <span>Reset</span>
-              </button>
             </div>
 
-            <div className="grid shrink-0 gap-2 border-b border-[var(--border-hairline)] p-3 sm:grid-cols-3">
-              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[11px]">
-                <p className="text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
-                  Branches ({Object.keys(gitState.branches).length})
-                </p>
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {Object.keys(gitState.branches).map((b) => (
-                    <span
-                      key={b}
-                      className={`rounded-full px-2 py-0.5 text-[10px] ${
-                        b === gitState.head
-                          ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
-                          : 'bg-[var(--bg-surface)] text-[var(--ink-primary)]'
-                      }`}
+            {/* Side-by-Side Learner Workspace: Terminal (Left) + Live Visual Graph & Pipeline (Right) */}
+            <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+              {/* Left Pane: Quick Commands + Interactive Git Terminal */}
+              <div className="flex min-h-0 flex-1 flex-col border-b border-[var(--border-hairline)] lg:border-b-0 lg:border-r">
+                <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-[var(--border-hairline)] px-3 py-2">
+                  {QUICK_GIT_COMMANDS.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => executeCommand(q)}
+                      className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 font-mono text-[10px] text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-peach)] hover:text-[var(--accent-peach)]"
                     >
-                      {b}
-                    </span>
+                      {q}
+                    </button>
                   ))}
                 </div>
-              </div>
 
-              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[11px]">
-                <p className="text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
-                  Staged Files ({gitState.stagedFiles.length})
-                </p>
-                <p className="mt-1.5 truncate text-[var(--ink-primary)]">
-                  {gitState.stagedFiles.join(', ') || 'None staged'}
-                </p>
-              </div>
+                <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 font-mono text-xs leading-relaxed">
+                  {log.length === 0 ? (
+                    <div className="space-y-1.5 text-[var(--ink-muted)]">
+                      <p>
+                        Welcome to <strong className="text-[var(--ink-primary)]">Git Sandbox</strong>! Watch the visual pipeline &amp; branch graph on the right update in real time as you type commands.
+                      </p>
+                      <p>
+                        Start by clicking <code className="text-[var(--accent-sage)]">git init</code> above or typing it below.
+                      </p>
+                    </div>
+                  ) : (
+                    log.map((entry) => (
+                      <div
+                        key={entry.id}
+                        className="space-y-0.5 border-b border-[var(--border-hairline)]/60 pb-2"
+                      >
+                        <p className="text-[var(--accent-peach)]">&gt; {entry.cmd}</p>
+                        {entry.out ? (
+                          <pre className="whitespace-pre-wrap text-[var(--ink-primary)]">
+                            {entry.out}
+                          </pre>
+                        ) : null}
+                      </div>
+                    ))
+                  )}
+                </div>
 
-              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[11px]">
-                <p className="text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
-                  Commits ({gitState.commits.length})
-                </p>
-                <p className="mt-1.5 flex items-center gap-1 truncate text-[var(--ink-primary)]">
-                  <GitCommit className="h-3 w-3 shrink-0 stroke-[1.5] text-[var(--accent-peach)]" />
-                  <span className="truncate">
-                    {gitState.commits[0]?.message ?? 'No commits yet'}
-                  </span>
-                </p>
-              </div>
-            </div>
-
-            <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-[var(--border-hairline)] px-3 py-2">
-              {QUICK_GIT_COMMANDS.map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  onClick={() => executeCommand(q)}
-                  className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 font-mono text-[10px] text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-peach)] hover:text-[var(--accent-peach)]"
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    executeCommand(cmd);
+                  }}
+                  className="flex shrink-0 items-center gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2"
                 >
-                  {q}
-                </button>
-              ))}
-            </div>
-
-            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 font-mono text-xs leading-relaxed">
-              {log.length === 0 ? (
-                <p className="text-[var(--ink-muted)]">
-                  Type <code className="text-[var(--ink-primary)]">git init</code> or click any pill above to start practicing Git. Use <code className="text-[var(--ink-primary)]">Up/Down</code> arrows for command history.
-                </p>
-              ) : (
-                log.map((entry) => (
-                  <div
-                    key={entry.id}
-                    className="space-y-0.5 border-b border-[var(--border-hairline)]/60 pb-2"
+                  <span className="font-mono text-xs text-[var(--accent-peach)]">
+                    git &gt;
+                  </span>
+                  <input
+                    type="text"
+                    value={cmd}
+                    onChange={(e) => setCmd(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowUp' && history.length > 0) {
+                        e.preventDefault();
+                        const nextIdx = Math.min(histIdx + 1, history.length - 1);
+                        setHistIdx(nextIdx);
+                        setCmd(history[nextIdx]);
+                      } else if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        const nextIdx = histIdx - 1;
+                        setHistIdx(nextIdx);
+                        setCmd(nextIdx >= 0 ? history[nextIdx] : '');
+                      }
+                    }}
+                    placeholder='git status, touch app.cpp, git commit -m "msg"...'
+                    aria-label="Practice Git command"
+                    className="h-8 min-w-0 flex-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--accent-peach)] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!cmd.trim()}
+                    aria-label="Run Git command"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-sage)] text-[var(--on-accent)] disabled:opacity-40"
                   >
-                    <p className="text-[var(--accent-peach)]">&gt; {entry.cmd}</p>
-                    {entry.out ? (
-                      <pre className="whitespace-pre-wrap text-[var(--ink-primary)]">
-                        {entry.out}
-                      </pre>
-                    ) : null}
-                  </div>
-                ))
-              )}
-            </div>
+                    <CornerDownLeft className="h-3.5 w-3.5 stroke-[1.5]" />
+                  </button>
+                </form>
+              </div>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                executeCommand(cmd);
-              }}
-              className="flex shrink-0 items-center gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2"
-            >
-              <span className="font-mono text-xs text-[var(--accent-peach)]">
-                git &gt;
-              </span>
-              <input
-                type="text"
-                value={cmd}
-                onChange={(e) => setCmd(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'ArrowUp' && history.length > 0) {
-                    e.preventDefault();
-                    const nextIdx = Math.min(histIdx + 1, history.length - 1);
-                    setHistIdx(nextIdx);
-                    setCmd(history[nextIdx]);
-                  } else if (e.key === 'ArrowDown') {
-                    e.preventDefault();
-                    const nextIdx = histIdx - 1;
-                    setHistIdx(nextIdx);
-                    setCmd(nextIdx >= 0 ? history[nextIdx] : '');
-                  }
-                }}
-                placeholder='git status, touch app.cpp, git commit -m "msg"...'
-                aria-label="Practice Git command"
-                className="h-8 min-w-0 flex-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--accent-peach)] focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={!cmd.trim()}
-                aria-label="Run Git command"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-sage)] text-[var(--on-accent)] disabled:opacity-40"
-              >
-                <CornerDownLeft className="h-3.5 w-3.5 stroke-[1.5]" />
-              </button>
-            </form>
+              {/* Right Pane: Side-by-Side Visual State + Live SVG Branch Graph */}
+              <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-[var(--bg-canvas)]/50 p-3 font-mono text-xs">
+                {/* 3-Stage Git Flow Visual */}
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5">
+                    <p className="text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
+                      1. Working Tree
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {gitState.workingFiles.map((f) => (
+                        <span
+                          key={f}
+                          className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] text-[var(--ink-primary)]"
+                        >
+                          {f}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-[var(--accent-gold)]/50 bg-[var(--bg-canvas)] p-2.5">
+                    <p className="text-[10px] uppercase tracking-wider text-[var(--accent-gold)]">
+                      2. Staging Area ({gitState.stagedFiles.length})
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {gitState.stagedFiles.length === 0 ? (
+                        <span className="text-[10px] text-[var(--ink-muted)]">
+                          Empty (run git add .)
+                        </span>
+                      ) : (
+                        gitState.stagedFiles.map((f) => (
+                          <span
+                            key={f}
+                            className="rounded bg-[var(--accent-gold)]/15 px-1.5 py-0.5 text-[10px] text-[var(--accent-gold)]"
+                          >
+                            {f}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-[var(--accent-sage)]/50 bg-[var(--bg-canvas)] p-2.5">
+                    <p className="text-[10px] uppercase tracking-wider text-[var(--accent-sage)]">
+                      3. Branches ({Object.keys(gitState.branches).length})
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {Object.keys(gitState.branches).map((b) => (
+                        <span
+                          key={b}
+                          className={`rounded-full px-2 py-0.5 text-[10px] ${
+                            b === gitState.head
+                              ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                              : 'bg-[var(--bg-surface)] text-[var(--ink-primary)]'
+                          }`}
+                        >
+                          {b === gitState.head ? `* ${b}` : b}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Visual SVG Commit & Branch Graph */}
+                <div className="flex min-h-[200px] flex-1 flex-col rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
+                      Live Commit &amp; Branch Graph ({sandboxCommits.length})
+                    </span>
+                    <span className="text-[10px] text-[var(--accent-peach)]">
+                      {gitState.initialized ? 'Initialized' : 'Uninitialized'}
+                    </span>
+                  </div>
+
+                  {sandboxCommits.length === 0 ? (
+                    <div className="flex flex-1 flex-col items-center justify-center gap-1.5 py-6 text-center text-[11px] text-[var(--ink-muted)]">
+                      <GitCommit className="h-5 w-5 stroke-[1.5] text-[var(--accent-peach)] opacity-70" />
+                      <p>
+                        {gitState.initialized
+                          ? 'Repo initialized! Now run git add . and git commit -m "init" to see your first commit node.'
+                          : 'Run git init to initialize your practice repository.'}
+                      </p>
+                    </div>
+                  ) : (
+                    (() => {
+                      const sbLayout = buildCommitGraphLayout(sandboxCommits);
+                      return (
+                        <div className="relative flex overflow-y-auto">
+                          <svg
+                            width={Math.max(40, sbLayout.laneCount * 22 + 12)}
+                            height={sbLayout.rows.length * 40}
+                            className="shrink-0"
+                            role="img"
+                            aria-label="Live Sandbox commit graph"
+                          >
+                            {sbLayout.edges.map((edge, idx) => {
+                              const x1 = edge.fromLane * 22 + 14;
+                              const y1 = edge.fromRow * 40 + 20;
+                              const x2 = edge.toLane * 22 + 14;
+                              const y2 = edge.toRow * 40 + 20;
+                              const midY = (y1 + y2) / 2;
+                              const color =
+                                LANE_COLORS[edge.colorIndex % LANE_COLORS.length];
+                              return (
+                                <path
+                                  key={`${edge.fromRow}-${edge.toRow}-${idx}`}
+                                  d={`M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`}
+                                  fill="none"
+                                  stroke={color}
+                                  strokeWidth="2"
+                                />
+                              );
+                            })}
+                            {sbLayout.rows.map((r) => {
+                              const cx = r.lane * 22 + 14;
+                              const cy = r.row * 40 + 20;
+                              const color =
+                                LANE_COLORS[r.colorIndex % LANE_COLORS.length];
+                              return (
+                                <circle
+                                  key={r.commit.hash}
+                                  cx={cx}
+                                  cy={cy}
+                                  r="5"
+                                  fill={color}
+                                  stroke="var(--bg-canvas)"
+                                  strokeWidth="1.5"
+                                />
+                              );
+                            })}
+                          </svg>
+
+                          <div className="min-w-0 flex-1">
+                            {sbLayout.rows.map((r) => (
+                              <div
+                                key={r.commit.hash}
+                                className="flex h-10 items-center gap-2 px-2 text-[11px]"
+                              >
+                                <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] text-[var(--accent-sage)]">
+                                  {r.commit.shortHash}
+                                </span>
+                                {r.commit.refs.map((ref) => (
+                                  <span
+                                    key={ref}
+                                    className="rounded-full border border-[var(--accent-peach)]/50 px-2 py-0.5 text-[10px] text-[var(--accent-peach)]"
+                                  >
+                                    {ref}
+                                  </span>
+                                ))}
+                                <span className="min-w-0 flex-1 truncate text-[var(--ink-primary)]">
+                                  {r.commit.subject}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
         )}
       </div>

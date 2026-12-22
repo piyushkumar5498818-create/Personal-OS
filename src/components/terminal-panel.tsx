@@ -122,6 +122,14 @@ export function TerminalPanel({
   const [gitStatus, setGitStatus] = useState<VsCodeGitStatus | null>(null);
   const [gitLoading, setGitLoading] = useState(false);
 
+  // 1-to-1 GDB Debugger state
+  const [gdbStepIdx, setGdbStepIdx] = useState(0);
+  const [gdbCmd, setGdbCmd] = useState('');
+  const [gdbLog, setGdbLog] = useState<
+    Array<{ id: string; cmd: string; out: string }>
+  >([]);
+  const gdbInputRef = useRef<HTMLInputElement | null>(null);
+
   const hasError = Boolean(
     output && (!output.ok || output.error || output.compileError)
   );
@@ -202,8 +210,27 @@ export function TerminalPanel({
   function runCloudShellFallback(cmd: string): string {
     const parts = cmd.trim().split(/\s+/);
     const bin = (parts[0] ?? '').toLowerCase();
-    if (bin === 'pwd') return '/Users/knowted/workspace';
-    if (bin === 'whoami') return 'knowted';
+    if (bin === 'pwd') return cwd;
+    if (bin === 'cd') {
+      const target = parts[1] ?? '~';
+      if (target === '~' || target === '$HOME') {
+        setCwd(homeDir || '/Users/knowted');
+        return '';
+      }
+      if (target === '..') {
+        const segs = cwd.split('/').filter(Boolean);
+        segs.pop();
+        setCwd('/' + segs.join('/'));
+        return '';
+      }
+      if (target.startsWith('/')) {
+        setCwd(target);
+        return '';
+      }
+      setCwd(`${cwd.replace(/\/$/, '')}/${target}`);
+      return '';
+    }
+    if (bin === 'whoami') return termUser || 'knowted';
     if (bin === 'date') return new Date().toString();
     if (bin === 'uname') return 'Darwin Knowted-Cloud (Browser Sandbox)';
     if (bin === 'echo') return cmd.trim().slice(4).trim();
@@ -225,9 +252,9 @@ export function TerminalPanel({
       return gitOut;
     }
     if (bin === 'help') {
-      return 'Shell commands: help, ls, ls -la, pwd, echo, date, whoami, uname, git <cmd>, clear.\nFull local zsh runs automatically on localhost and the macOS .dmg app.';
+      return 'Shell commands: help, cd <dir>, cd .., ls, ls -la, pwd, echo, date, whoami, uname, git <cmd>, stdin <val>, clear.\nFull local zsh runs automatically on localhost.';
     }
-    return `zsh: "${bin}" requires localhost or the macOS .dmg app. Type "help" for built-in cloud commands.`;
+    return `zsh: "${bin}" requires localhost. Type "help" for built-in cloud commands.`;
   }
 
   async function handleRunZsh(e: React.FormEvent) {
@@ -641,111 +668,281 @@ export function TerminalPanel({
             ) : null}
           </div>
         ) : (
-          /* Debug Tab: Call Stack, Diagnostics & Execution Trace */
-          <div className="space-y-3 p-3">
-            {debugItemCount === 0 ? (
-              <p className="text-[var(--ink-muted)]">
-                No diagnostics or call stack yet. Click <strong>Debug</strong>{' '}
-                on a C, C++, or Python snippet (click any line number to toggle a
-                breakpoint).
-              </p>
-            ) : null}
+          /* 1-to-1 GDB Debugger Console */
+          (() => {
+            const steps = output?.traceSteps ?? [];
+            const clampedStep =
+              steps.length > 0 ? Math.min(gdbStepIdx, steps.length - 1) : 0;
+            const currentStep = steps[clampedStep] ?? null;
+            const frames = output?.callStack ?? [];
+            const parsedLocals = (currentStep?.locals ?? '')
+              .split(',')
+              .map((pair) => pair.trim())
+              .filter(Boolean)
+              .map((pair) => {
+                const eqIdx = pair.indexOf('=');
+                return eqIdx >= 0
+                  ? {
+                      name: pair.slice(0, eqIdx).trim(),
+                      val: pair.slice(eqIdx + 1).trim(),
+                    }
+                  : { name: pair, val: '' };
+              });
 
-            {output?.incompleteHints && output.incompleteHints.length > 0 ? (
-              <div className="border border-[var(--accent-gold)]/50 bg-[var(--bg-surface)] p-2.5">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-gold)]">
-                  Incomplete / Uncompiled Resource Hints
-                </p>
-                <ul className="mt-1.5 space-y-1 text-[11px] text-[var(--ink-primary)]">
-                  {output.incompleteHints.map((hint, idx) => (
-                    <li key={idx}>• {hint}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
+            function runGdbCommand(raw: string) {
+              const c = raw.trim();
+              if (!c) return;
+              const lower = c.toLowerCase();
+              let resOut = '';
 
-            {output?.diagnostics && output.diagnostics.length > 0 ? (
-              <div className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-terracotta)]">
-                  Diagnostics ({output.diagnostics.length})
-                </p>
-                <div className="mt-1.5 space-y-1">
-                  {output.diagnostics.map((d, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-start gap-2 border-t border-[var(--border-hairline)] pt-1.5 first:border-t-0 first:pt-0 text-[11px]"
+              if (lower === 'clear') {
+                setGdbLog([]);
+                return;
+              }
+              if (lower === 'help' || lower === 'h') {
+                resOut =
+                  'GDB commands: bt (backtrace), n / next (step), s / step, c / continue, info locals, p <var>, clear';
+              } else if (lower === 'bt' || lower === 'backtrace') {
+                resOut =
+                  frames.length > 0
+                    ? frames
+                        .map(
+                          (f) =>
+                            `#${f.index}  ${f.fn} at ${f.file}:${f.line ?? 1}`
+                        )
+                        .join('\n')
+                    : '#0  main () at main:1';
+              } else if (lower === 'n' || lower === 'next' || lower === 's' || lower === 'step') {
+                if (steps.length === 0) {
+                  resOut = 'Program exited. Click Debug after setting breakpoints (click line numbers) to trace steps.';
+                } else {
+                  const next = Math.min(steps.length - 1, clampedStep + 1);
+                  setGdbStepIdx(next);
+                  const st = steps[next];
+                  resOut = `${st.line}\t${st.fn} (${st.locals || 'no locals'})`;
+                }
+              } else if (lower === 'c' || lower === 'continue') {
+                if (steps.length === 0) {
+                  resOut = 'Continuing.\n[Inferior 1 exited normally]';
+                } else {
+                  const nextBp = steps.findIndex(
+                    (s, idx) => idx > clampedStep && s.fn.includes('[BP]')
+                  );
+                  const targetIdx = nextBp >= 0 ? nextBp : steps.length - 1;
+                  setGdbStepIdx(targetIdx);
+                  const st = steps[targetIdx];
+                  resOut =
+                    nextBp >= 0
+                      ? `Breakpoint hit at line ${st.line}, ${st.fn}\n${st.locals || ''}`
+                      : `Continuing to end (step #${st.step}, line ${st.line}).`;
+                }
+              } else if (lower === 'info locals') {
+                resOut =
+                  parsedLocals.length > 0
+                    ? parsedLocals.map((l) => `${l.name} = ${l.val}`).join('\n')
+                    : 'No locals.';
+              } else if (lower.startsWith('p ') || lower.startsWith('print ')) {
+                const varName = c.replace(/^(p|print)\s+/i, '').trim();
+                const found = parsedLocals.find((l) => l.name === varName);
+                resOut = found
+                  ? `$1 = ${found.val}`
+                  : `No symbol "${varName}" in current context.`;
+              } else {
+                resOut = `Undefined command: "${c}". Try "help", "bt", "n", "c", "info locals", or "p <var>".`;
+              }
+
+              setGdbLog((prev) => [
+                ...prev,
+                { id: `${Date.now()}`, cmd: c, out: resOut },
+              ]);
+            }
+
+            return (
+              <div className="flex h-full min-h-0 flex-col bg-[#141210]/40">
+                {/* GDB Control Toolbar */}
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/80 px-3 py-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => runGdbCommand('c')}
+                      className="rounded-full bg-[var(--accent-sage)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--on-accent)]"
                     >
-                      <span className="shrink-0 text-[var(--accent-gold)]">
-                        {d.line ? `L${d.line}${d.column ? `:${d.column}` : ''}` : d.severity}
-                      </span>
-                      <span className="text-[var(--ink-primary)]">{d.message}</span>
-                    </div>
-                  ))}
+                      Continue (c)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => runGdbCommand('n')}
+                      className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-peach)]"
+                    >
+                      Step Over (n)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => runGdbCommand('bt')}
+                      className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-gold)]"
+                    >
+                      Backtrace (bt)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => runGdbCommand('info locals')}
+                      className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)]"
+                    >
+                      Info Locals
+                    </button>
+                  </div>
+                  <span className="text-[10px] text-[var(--accent-gold)]">
+                    {currentStep
+                      ? `Step ${currentStep.step}/${steps.length} · Line ${currentStep.line}`
+                      : output
+                        ? `GDB Ready (${output.language ?? 'code'})`
+                        : 'Click Debug on code to start GDB'}
+                  </span>
                 </div>
-              </div>
-            ) : null}
 
-            {output?.callStack && output.callStack.length > 0 ? (
-              <div className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                  Call Stack ({output.callStack.length} frames)
-                </p>
-                <div className="mt-1.5 space-y-1.5">
-                  {output.callStack.map((frame, idx) => (
-                    <div
-                      key={`${idx}-${frame.index}-${frame.file}-${frame.line ?? 0}`}
-                      className="border-t border-[var(--border-hairline)] pt-1.5 first:border-t-0 first:pt-0 text-[11px]"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[var(--accent-peach)]">
-                          #{frame.index} {frame.fn}
-                        </span>
-                        <span className="text-[var(--ink-muted)]">
-                          {frame.file}
-                          {frame.line ? `:${frame.line}` : ''}
-                          {frame.column ? `:${frame.column}` : ''}
-                        </span>
-                      </div>
-                      {frame.snippet ? (
-                        <p className="mt-0.5 truncate text-[10px] text-[var(--ink-muted)]">
-                          {frame.snippet}
-                        </p>
+                {/* Split GDB View: (gdb) Console (Left) + Call Stack & Locals (Right) */}
+                <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+                  <div
+                    onClick={() => gdbInputRef.current?.focus()}
+                    className="flex min-h-0 flex-1 cursor-text flex-col border-b border-[var(--border-hairline)] md:border-b-0 md:border-r"
+                  >
+                    <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-3 text-[11px]">
+                      <p className="text-[var(--ink-muted)]">
+                        GNU gdb (Knowted 1.0) · {output ? `Reading symbols from ${output.language ?? 'program'}...done.` : 'Click Debug on any C, C++, or Python block.'}
+                      </p>
+
+                      {output?.stdout ? (
+                        <pre className="whitespace-pre-wrap text-[var(--ink-primary)]">
+                          {output.stdout}
+                        </pre>
                       ) : null}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
+                      {output?.compileError || output?.stderr || output?.error ? (
+                        <pre className="whitespace-pre-wrap text-[var(--accent-terracotta)]">
+                          {output.compileError || output.stderr || output.error}
+                        </pre>
+                      ) : null}
 
-            {output?.traceSteps && output.traceSteps.length > 0 ? (
-              <div className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-sage)]">
-                  Execution Trace ({output.traceSteps.length} steps)
-                </p>
-                <div className="mt-1.5 max-h-48 space-y-1 overflow-y-auto">
-                  {output.traceSteps.map((step) => (
-                    <div
-                      key={step.step}
-                      className="flex items-baseline gap-2 border-t border-[var(--border-hairline)] pt-1 first:border-t-0 first:pt-0 text-[11px]"
-                    >
-                      <span className="w-10 shrink-0 text-[var(--ink-muted)]">
-                        #{step.step}
-                      </span>
-                      <span className="w-12 shrink-0 text-[var(--accent-gold)]">
-                        L{step.line}
-                      </span>
-                      <span className="w-24 shrink-0 truncate text-[var(--accent-peach)]">
-                        {step.fn}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-[var(--ink-primary)]">
-                        {step.locals || '—'}
-                      </span>
+                      {gdbLog.map((entry) => (
+                        <div key={entry.id} className="space-y-0.5">
+                          <p className="text-[var(--accent-gold)]">
+                            (gdb){' '}
+                            <span className="text-[var(--ink-primary)]">
+                              {entry.cmd}
+                            </span>
+                          </p>
+                          <pre className="whitespace-pre-wrap text-[var(--ink-primary)]">
+                            {entry.out}
+                          </pre>
+                        </div>
+                      ))}
+
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          runGdbCommand(gdbCmd);
+                          setGdbCmd('');
+                        }}
+                        className="flex items-center gap-2 pt-0.5"
+                      >
+                        <span className="shrink-0 text-[var(--accent-gold)]">
+                          (gdb)
+                        </span>
+                        <input
+                          ref={gdbInputRef}
+                          type="text"
+                          value={gdbCmd}
+                          onChange={(e) => setGdbCmd(e.target.value)}
+                          placeholder="bt, n, c, info locals, p <var>, help..."
+                          className="min-w-0 flex-1 bg-transparent text-[var(--ink-primary)] focus:outline-none"
+                        />
+                      </form>
                     </div>
-                  ))}
+                  </div>
+
+                  {/* Right GDB Inspector: Call Stack + Local Variables */}
+                  <div className="w-full shrink-0 space-y-2.5 overflow-y-auto bg-[var(--bg-surface)]/30 p-3 md:w-72 lg:w-80">
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-peach)]">
+                        Call Stack ({frames.length})
+                      </p>
+                      {frames.length === 0 ? (
+                        <p className="mt-1 text-[10px] text-[var(--ink-muted)]">
+                          No active stack frames.
+                        </p>
+                      ) : (
+                        <div className="mt-1 space-y-1">
+                          {frames.map((frame, idx) => (
+                            <div
+                              key={`${idx}-${frame.index}-${frame.file}-${frame.line ?? 0}`}
+                              className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 text-[10px]"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[var(--accent-peach)]">
+                                  #{frame.index} {frame.fn}
+                                </span>
+                                <span className="text-[var(--ink-muted)]">
+                                  {frame.file}
+                                  {frame.line ? `:${frame.line}` : ''}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-sage)]">
+                        Local Variables ({parsedLocals.length})
+                      </p>
+                      {parsedLocals.length === 0 ? (
+                        <p className="mt-1 text-[10px] text-[var(--ink-muted)]">
+                          {steps.length > 0
+                            ? 'No locals in this frame.'
+                            : 'Click line numbers to set breakpoints, then Debug.'}
+                        </p>
+                      ) : (
+                        <div className="mt-1 divide-y divide-[var(--border-hairline)] rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[10px]">
+                          {parsedLocals.map((v) => (
+                            <div
+                              key={v.name}
+                              className="flex items-center justify-between gap-2 px-2 py-1"
+                            >
+                              <span className="text-[var(--ink-muted)]">
+                                {v.name}
+                              </span>
+                              <span className="truncate text-[var(--ink-primary)]">
+                                {v.val}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {output?.diagnostics && output.diagnostics.length > 0 ? (
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-terracotta)]">
+                          Diagnostics ({output.diagnostics.length})
+                        </p>
+                        <div className="mt-1 space-y-1 text-[10px]">
+                          {output.diagnostics.map((d, i) => (
+                            <div
+                              key={i}
+                              className="rounded border border-[var(--accent-terracotta)]/40 bg-[var(--bg-canvas)] px-2 py-1 text-[var(--ink-primary)]"
+                            >
+                              {d.line ? `L${d.line}: ` : ''}
+                              {d.message}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
               </div>
-            ) : null}
-          </div>
+            );
+          })()
         )}
       </div>
     </div>

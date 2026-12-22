@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
   CalendarPlus,
@@ -113,6 +113,37 @@ function eventOverlapsDay(
   return startMs <= dayEndMs && effectiveEnd >= dayStartMs;
 }
 
+const DURATION_STORAGE_KEY = 'knowted:deadline-durations-v1';
+const START_HOUR = 6;
+const END_HOUR = 23;
+const HOUR_HEIGHT = 44;
+
+function loadDurations(): Record<string, number> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(DURATION_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveDurations(map: Record<string, number>) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(DURATION_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
+function formatDurationLabel(mins: number): string {
+  if (mins < 60) return `${mins}m`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+
 export const AgendaView = memo(function AgendaView({
   items,
   nowMs,
@@ -130,24 +161,56 @@ export const AgendaView = memo(function AgendaView({
   onDelete,
 }: AgendaViewProps) {
   const [connecting, setConnecting] = useState(false);
-  const [viewMode, setViewMode] = useState<'calendar' | 'timeline'>(
-    compact ? 'timeline' : 'calendar'
+  const [viewMode, setViewMode] = useState<'month' | 'week' | 'day' | 'timeline'>(
+    compact ? 'timeline' : 'month'
   );
-  const [monthCursor, setMonthCursor] = useState(() => {
-    const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), 1);
-  });
+  const [focusDate, setFocusDate] = useState(() => new Date());
+  const [durations, setDurations] = useState<Record<string, number>>(() =>
+    loadDurations()
+  );
 
   // Add Deadline composer state
   const [composerOpen, setComposerOpen] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftDate, setDraftDate] = useState(() => toLocalDateKey(new Date()));
   const [draftTime, setDraftTime] = useState('18:00');
+  const [draftDuration, setDraftDuration] = useState(60);
   const [draftSyncGcal, setDraftSyncGcal] = useState(false);
 
   // Drag & Drop state
   const [dragItemId, setDragItemId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (compact) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (
+        t &&
+        (t.tagName === 'INPUT' ||
+          t.tagName === 'TEXTAREA' ||
+          t.tagName === 'SELECT' ||
+          t.isContentEditable)
+      ) {
+        return;
+      }
+      const k = e.key.toLowerCase();
+      if (k === 'm') {
+        e.preventDefault();
+        setViewMode('month');
+      } else if (k === 'w') {
+        e.preventDefault();
+        setViewMode('week');
+      } else if (k === 'd') {
+        e.preventDefault();
+        setFocusDate(new Date());
+        setViewMode('day');
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [compact]);
 
   const q = searchQuery.trim().toLowerCase();
   const todayKey = toLocalDateKey(new Date());
@@ -282,8 +345,8 @@ export const AgendaView = memo(function AgendaView({
   }, [calendarEvents, items, q]);
 
   const calendarGridDays = useMemo(() => {
-    const year = monthCursor.getFullYear();
-    const month = monthCursor.getMonth();
+    const year = focusDate.getFullYear();
+    const month = focusDate.getMonth();
     const firstOfMonth = new Date(year, month, 1);
     const startOffset = firstOfMonth.getDay(); // 0=Sun
     const gridStart = new Date(year, month, 1 - startOffset);
@@ -306,7 +369,26 @@ export const AgendaView = memo(function AgendaView({
       });
     }
     return cells;
-  }, [monthCursor]);
+  }, [focusDate]);
+
+  const timeGridDays = useMemo(() => {
+    if (viewMode === 'day') {
+      return [{ date: focusDate, dayKey: toLocalDateKey(focusDate) }];
+    }
+    const startOfWeek = new Date(
+      focusDate.getFullYear(),
+      focusDate.getMonth(),
+      focusDate.getDate() - focusDate.getDay()
+    );
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(
+        startOfWeek.getFullYear(),
+        startOfWeek.getMonth(),
+        startOfWeek.getDate() + i
+      );
+      return { date: d, dayKey: toLocalDateKey(d) };
+    });
+  }, [focusDate, viewMode]);
 
   const groupedUpcoming = useMemo(() => {
     const groups = new Map<string, TimelineEntry[]>();
@@ -322,9 +404,10 @@ export const AgendaView = memo(function AgendaView({
     return Array.from(groups.entries());
   }, [upcomingEntries]);
 
-  function openAddDeadlineForDay(dayKey: string) {
+  function openAddDeadlineForDay(dayKey: string, timeStr = '18:00') {
     setDraftDate(dayKey);
-    setDraftTime('18:00');
+    setDraftTime(timeStr);
+    setDraftDuration(60);
     setDraftTitle('');
     setDraftSyncGcal(gcalConnected);
     setComposerOpen(true);
@@ -345,15 +428,46 @@ export const AgendaView = memo(function AgendaView({
     setComposerOpen(false);
   }
 
-  function handleDropOnDay(dayKey: string) {
+  function handleDropOnDay(dayKey: string, overrideTime?: string) {
     if (!dragItemId) return;
     const target = items.find((i) => i.id === dragItemId);
     setDragItemId(null);
     setDropTarget(null);
     if (!target) return;
-    const timeStr = extractTimeHHMM(target.due_at);
+    const timeStr = overrideTime ?? extractTimeHHMM(target.due_at);
     const nextDue = isoFromDateAndTime(dayKey, timeStr);
     onUpdate(target.id, { due_at: nextDue });
+  }
+
+  function startResizeDuration(
+    e: React.PointerEvent<HTMLDivElement>,
+    itemId: string,
+    initialMins: number
+  ) {
+    e.preventDefault();
+    e.stopPropagation();
+    const startY = e.clientY;
+    let latestMins = initialMins;
+
+    function onMove(ev: PointerEvent) {
+      const deltaPx = ev.clientY - startY;
+      const deltaQuarterHours = Math.round((deltaPx / HOUR_HEIGHT) * 4);
+      latestMins = Math.min(480, Math.max(15, initialMins + deltaQuarterHours * 15));
+      setDurations((prev) => ({ ...prev, [itemId]: latestMins }));
+    }
+
+    function onUp() {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setDurations((prev) => {
+        const next = { ...prev, [itemId]: latestMins };
+        saveDurations(next);
+        return next;
+      });
+    }
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
   }
 
   function handleDropUnschedule() {
@@ -405,28 +519,34 @@ export const AgendaView = memo(function AgendaView({
         <div className="flex flex-wrap items-center gap-2">
           {!compact ? (
             <div className="flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[11px]">
-              <button
-                type="button"
-                onClick={() => setViewMode('calendar')}
-                className={`rounded-full px-2.5 py-1 transition-colors ${
-                  viewMode === 'calendar'
-                    ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
-                    : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                Calendar
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('timeline')}
-                className={`rounded-full px-2.5 py-1 transition-colors ${
-                  viewMode === 'timeline'
-                    ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
-                    : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                Timeline
-              </button>
+              {(
+                [
+                  { id: 'month', label: 'Month', key: 'M' },
+                  { id: 'week', label: 'Week', key: 'W' },
+                  { id: 'day', label: 'Day', key: 'D' },
+                  { id: 'timeline', label: 'List', key: '' },
+                ] as const
+              ).map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => {
+                    if (v.id === 'day') setFocusDate(new Date());
+                    setViewMode(v.id);
+                  }}
+                  title={v.key ? `Shortcut: ${v.key}` : undefined}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors ${
+                    viewMode === v.id
+                      ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  <span>{v.label}</span>
+                  {v.key ? (
+                    <span className="opacity-70 text-[9px]">{v.key}</span>
+                  ) : null}
+                </button>
+              ))}
             </div>
           ) : null}
 
@@ -493,6 +613,18 @@ export const AgendaView = memo(function AgendaView({
             onChange={(e) => setDraftTime(e.target.value)}
             className="h-8 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
           />
+          <select
+            value={draftDuration}
+            onChange={(e) => setDraftDuration(Number(e.target.value))}
+            aria-label="Deadline duration"
+            className="h-8 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
+          >
+            <option value={30}>30m</option>
+            <option value={60}>1h</option>
+            <option value={90}>1.5h</option>
+            <option value={120}>2h</option>
+            <option value={180}>3h</option>
+          </select>
           {gcalConnected ? (
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 font-mono text-[11px] text-[var(--ink-primary)]">
               <input
@@ -568,30 +700,31 @@ export const AgendaView = memo(function AgendaView({
         </div>
       ) : null}
 
-      {viewMode === 'calendar' && !compact ? (
+      {viewMode !== 'timeline' && !compact ? (
         <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
-          {/* Notion Calendar-style Month Grid */}
+          {/* Notion / GCal-style Month, Week & Day Calendar */}
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
             <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() =>
-                    setMonthCursor(
-                      (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1)
+                    setFocusDate((prev) =>
+                      viewMode === 'month'
+                        ? new Date(prev.getFullYear(), prev.getMonth() - 1, 1)
+                        : viewMode === 'week'
+                          ? new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() - 7)
+                          : new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() - 1)
                     )
                   }
-                  aria-label="Previous month"
+                  aria-label="Previous period"
                   className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                 >
                   <ChevronLeft className="h-3.5 w-3.5 stroke-[1.5]" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    const now = new Date();
-                    setMonthCursor(new Date(now.getFullYear(), now.getMonth(), 1));
-                  }}
+                  onClick={() => setFocusDate(new Date())}
                   className="rounded-full border border-[var(--border-hairline)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)]"
                 >
                   Today
@@ -599,28 +732,43 @@ export const AgendaView = memo(function AgendaView({
                 <button
                   type="button"
                   onClick={() =>
-                    setMonthCursor(
-                      (prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1)
+                    setFocusDate((prev) =>
+                      viewMode === 'month'
+                        ? new Date(prev.getFullYear(), prev.getMonth() + 1, 1)
+                        : viewMode === 'week'
+                          ? new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() + 7)
+                          : new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() + 1)
                     )
                   }
-                  aria-label="Next month"
+                  aria-label="Next period"
                   className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                 >
                   <ChevronRight className="h-3.5 w-3.5 stroke-[1.5]" />
                 </button>
                 <span className="ml-2 font-serif text-sm font-medium text-[var(--ink-primary)]">
-                  {monthCursor.toLocaleDateString(undefined, {
-                    month: 'long',
-                    year: 'numeric',
-                  })}
+                  {viewMode === 'day'
+                    ? focusDate.toLocaleDateString(undefined, {
+                        weekday: 'short',
+                        month: 'long',
+                        day: 'numeric',
+                        year: 'numeric',
+                      })
+                    : focusDate.toLocaleDateString(undefined, {
+                        month: 'long',
+                        year: 'numeric',
+                      })}
                 </span>
               </div>
               <span className="hidden font-mono text-[10px] text-[var(--ink-muted)] sm:inline">
-                Drag deadlines between days · Click any day to add
+                {viewMode === 'month'
+                  ? 'Drag deadlines between days · Click any day to add'
+                  : 'Click any time slot to add · Drag bottom edge to resize'}
               </span>
             </div>
 
-            <div className="grid shrink-0 grid-cols-7 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/50 font-mono text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
+            {viewMode === 'month' ? (
+              <>
+                <div className="grid shrink-0 grid-cols-7 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/50 font-mono text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
               {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
                 <div key={d} className="px-2 py-1.5 text-center">
                   {d}
@@ -722,6 +870,175 @@ export const AgendaView = memo(function AgendaView({
                 );
               })}
             </div>
+              </>
+            ) : (
+              /* GCal-style Week & Day Hourly Time-Grid with proportional resize */
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                <div
+                  style={{
+                    gridTemplateColumns: `52px repeat(${timeGridDays.length}, minmax(0, 1fr))`,
+                  }}
+                  className="grid shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/60 font-mono text-[10px] uppercase tracking-wider text-[var(--ink-muted)]"
+                >
+                  <div className="px-2 py-2 text-right">Time</div>
+                  {timeGridDays.map((d) => {
+                    const isToday = d.dayKey === todayKey;
+                    return (
+                      <div
+                        key={d.dayKey}
+                        className={`border-l border-[var(--border-hairline)] px-2 py-2 text-center ${
+                          isToday ? 'text-[var(--accent-sage)] font-semibold' : ''
+                        }`}
+                      >
+                        {d.date.toLocaleDateString(undefined, {
+                          weekday: 'short',
+                          day: 'numeric',
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  <div
+                    style={{
+                      gridTemplateColumns: `52px repeat(${timeGridDays.length}, minmax(0, 1fr))`,
+                      height: `${(END_HOUR - START_HOUR) * HOUR_HEIGHT}px`,
+                    }}
+                    className="grid relative"
+                  >
+                    {/* Hour labels */}
+                    <div className="relative select-none border-r border-[var(--border-hairline)] bg-[var(--bg-surface)]/25 font-mono text-[10px] text-[var(--ink-muted)]">
+                      {Array.from(
+                        { length: END_HOUR - START_HOUR },
+                        (_, idx) => START_HOUR + idx
+                      ).map((hr) => (
+                        <div
+                          key={hr}
+                          style={{ height: `${HOUR_HEIGHT}px` }}
+                          className="border-b border-[var(--border-hairline)]/60 pr-1.5 pt-0.5 text-right"
+                        >
+                          {String(hr).padStart(2, '0')}:00
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Day columns */}
+                    {timeGridDays.map((d) => {
+                      const dayItems = scheduledByDay.get(d.dayKey) ?? [];
+                      return (
+                        <div
+                          key={d.dayKey}
+                          className="relative border-l border-[var(--border-hairline)]"
+                        >
+                          {Array.from(
+                            { length: END_HOUR - START_HOUR },
+                            (_, idx) => START_HOUR + idx
+                          ).map((hr) => {
+                            const slotKey = `${d.dayKey}-${hr}`;
+                            const timeStr = `${String(hr).padStart(2, '0')}:00`;
+                            return (
+                              <div
+                                key={slotKey}
+                                onDragOver={(e) => {
+                                  e.preventDefault();
+                                  if (dropTarget !== slotKey) setDropTarget(slotKey);
+                                }}
+                                onDragLeave={() => {
+                                  if (dropTarget === slotKey) setDropTarget(null);
+                                }}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  handleDropOnDay(d.dayKey, timeStr);
+                                }}
+                                onClick={() => openAddDeadlineForDay(d.dayKey, timeStr)}
+                                style={{ height: `${HOUR_HEIGHT}px` }}
+                                className={`cursor-pointer border-b border-[var(--border-hairline)]/50 transition-colors ${
+                                  dropTarget === slotKey
+                                    ? 'bg-[var(--accent-sage)]/20'
+                                    : 'hover:bg-[var(--bg-surface)]/40'
+                                }`}
+                              />
+                            );
+                          })}
+
+                          {/* Proportionally sized & bottom-resizable deadline blocks */}
+                          {dayItems.map((item) => {
+                            const dueDate = item.due_at ? new Date(item.due_at) : null;
+                            const hour = dueDate ? dueDate.getHours() : 18;
+                            const min = dueDate ? dueDate.getMinutes() : 0;
+                            const clampedHour = Math.min(
+                              END_HOUR - 1,
+                              Math.max(START_HOUR, hour)
+                            );
+                            const mins = durations[item.id] ?? 60;
+                            const topPx =
+                              (clampedHour - START_HOUR + min / 60) * HOUR_HEIGHT;
+                            const heightPx = Math.max(
+                              22,
+                              Math.round((mins / 60) * HOUR_HEIGHT)
+                            );
+
+                            return (
+                              <div
+                                key={item.id}
+                                draggable
+                                onClick={(e) => e.stopPropagation()}
+                                onDragStart={(e) => {
+                                  e.stopPropagation();
+                                  setDragItemId(item.id);
+                                }}
+                                onDragEnd={() => {
+                                  setDragItemId(null);
+                                  setDropTarget(null);
+                                }}
+                                style={{
+                                  top: `${topPx}px`,
+                                  height: `${heightPx}px`,
+                                }}
+                                className={`absolute inset-x-1 z-10 flex cursor-grab flex-col justify-between overflow-hidden rounded-lg border px-2 py-1 font-mono text-[10px] active:cursor-grabbing ${
+                                  item.is_completed
+                                    ? 'border-[var(--border-hairline)] bg-[var(--bg-surface)]/80 text-[var(--ink-muted)] line-through'
+                                    : 'border-[var(--accent-peach)] bg-[var(--bg-surface)]/95 text-[var(--ink-primary)]'
+                                }`}
+                              >
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => onToggleComplete(item)}
+                                    aria-label="Toggle deadline completion"
+                                    className={`h-2.5 w-2.5 shrink-0 rounded-full border ${
+                                      item.is_completed
+                                        ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)]'
+                                        : 'border-[var(--accent-peach)]'
+                                    }`}
+                                  />
+                                  <span className="min-w-0 flex-1 truncate font-medium">
+                                    {item.title}
+                                  </span>
+                                  <span className="shrink-0 text-[9px] text-[var(--accent-peach)]">
+                                    {formatDurationLabel(mins)}
+                                  </span>
+                                </div>
+
+                                {/* Bottom resize handle */}
+                                <div
+                                  onPointerDown={(e) =>
+                                    startResizeDuration(e, item.id, mins)
+                                  }
+                                  title="Drag to resize duration"
+                                  className="h-1.5 w-full cursor-ns-resize rounded-b bg-[var(--accent-peach)]/30 hover:bg-[var(--accent-peach)]/70"
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Unscheduled / Drag-In Backlog Drawer */}

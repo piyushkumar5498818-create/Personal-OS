@@ -244,7 +244,11 @@ function VerbatimCodeBlock({
             type="button"
             onClick={() => void handleRun(false)}
             disabled={running}
-            className="inline-flex h-6 items-center gap-1 border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-2 font-mono text-[11px] text-[var(--on-accent)] transition-opacity hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+            style={{
+              boxShadow:
+                '0 0 14px color-mix(in srgb, var(--accent-peach) 55%, transparent)',
+            }}
+            className="inline-flex h-6 items-center gap-1 rounded-full border border-[var(--accent-peach)] bg-[var(--accent-peach)] px-2.5 font-mono text-[11px] font-medium text-[#1B1815] transition-all hover:brightness-110 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-peach)]"
           >
             {running ? (
               <RefreshCw className="h-3 w-3 animate-spin stroke-[1.5]" />

@@ -5,6 +5,7 @@ import { Capacitor } from '@capacitor/core';
 import {
   AlertTriangle,
   Calendar,
+  ChevronRight,
   Cloud,
   CloudOff,
   Command,
@@ -161,7 +162,7 @@ export default function HomePage() {
         leftHoverTimerRef.current = null;
       }
       if (!settings.autoHideRails || settings.showLeftRail) return;
-      const delay = open ? settings.hoverRevealDelayMs : 180;
+      const delay = open ? Math.max(300, settings.hoverRevealDelayMs) : 180;
       leftHoverTimerRef.current = window.setTimeout(() => {
         setHoverLeftOpen(open);
       }, delay);
@@ -1352,14 +1353,17 @@ export default function HomePage() {
 
       {/* Edge-to-edge 1 / 2 / 3-pane body */}
       <div className="relative flex min-h-0 flex-1">
-        {/* Left hover hot-zone when auto-hidden */}
-        {settings.autoHideRails && !settings.showLeftRail ? (
+        {/* Half-disc left hover trigger (>0.3s hover reveals left rail) */}
+        {settings.autoHideRails && !settings.showLeftRail && !hoverLeftOpen ? (
           <div
-            aria-hidden="true"
+            aria-label="Hover to open Knowted sidebar"
+            title="Hover for 0.3s to open Knowted sidebar"
             onMouseEnter={() => scheduleHoverLeft(true)}
             onMouseLeave={() => scheduleHoverLeft(false)}
-            className="fixed top-13 bottom-0 left-0 z-30 hidden w-3 hover:bg-[var(--accent-sage)]/15 md:block"
-          />
+            className="fixed top-1/2 left-0 z-30 hidden h-16 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-r-full border border-l-0 border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 text-[var(--accent-sage)] transition-all duration-300 hover:w-6 hover:border-[var(--accent-sage)] md:flex"
+          >
+            <ChevronRight className="h-3.5 w-3.5 stroke-[1.75]" />
+          </div>
         ) : null}
 
         {/* Pane 1 (Tablet & Desktop >=768px): Resizable, Hover-Bubble & Pinnable Left Nav Rail */}

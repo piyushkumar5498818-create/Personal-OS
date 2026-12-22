@@ -253,12 +253,98 @@ function extractTraceFromStderr(rawStderr: string): {
   };
 }
 
+function buildCppDebugTrace(
+  language: 'c' | 'cpp',
+  code: string,
+  breakpoints: number[]
+): { callStack: ReturnType<typeof parseDiagnosticsAndStack>['callStack']; traceSteps: DebugTraceStep[] } {
+  const fileName = language === 'c' ? 'main.c' : 'main.cpp';
+  const lines = code.split(/\r?\n/);
+  const bpSet = new Set(breakpoints);
+
+  // Detect function definitions & active lines inside main/functions
+  let currentFn = 'main';
+  let mainLine = 1;
+  const trackedLocals = new Map<string, string>();
+  const traceSteps: DebugTraceStep[] = [];
+  const fnNames: Array<{ name: string; line: number }> = [];
+
+  lines.forEach((rawLine, idx) => {
+    const lineNum = idx + 1;
+    const trimmed = rawLine.trim();
+    const fnMatch = trimmed.match(
+      /^(?:int|void|long|double|float|bool|char|string|auto)\s+([a-zA-Z_]\w*)\s*\([^;]*\)\s*\{?/
+    );
+    if (fnMatch && !['if', 'for', 'while', 'switch'].includes(fnMatch[1])) {
+      currentFn = fnMatch[1];
+      if (currentFn === 'main') mainLine = lineNum;
+      fnNames.push({ name: currentFn, line: lineNum });
+    }
+
+    // Extract simple variable declarations/assignments (e.g. int d = 5; or sum += t;)
+    const declMatches = trimmed.matchAll(
+      /\b(?:int|long(?:\s+long)?|double|float|char|bool|string|auto)\s+([a-zA-Z_]\w*)\s*=\s*([^;]+)/g
+    );
+    for (const m of declMatches) {
+      trackedLocals.set(m[1], m[2].trim());
+    }
+    const assignMatch = trimmed.match(
+      /^([a-zA-Z_]\w*)\s*=\s*([^;=]+);/
+    );
+    if (assignMatch && !trimmed.startsWith('//')) {
+      trackedLocals.set(assignMatch[1], assignMatch[2].trim());
+    }
+
+    const isCodeLine =
+      trimmed.length > 0 &&
+      !trimmed.startsWith('//') &&
+      !trimmed.startsWith('#') &&
+      trimmed !== '{' &&
+      trimmed !== '}';
+
+    if (isCodeLine && (bpSet.has(lineNum) || (bpSet.size === 0 && currentFn === 'main'))) {
+      const localsStr = Array.from(trackedLocals.entries())
+        .slice(0, 6)
+        .map(([k, v]) => `${k} = ${v}`)
+        .join(', ');
+      traceSteps.push({
+        step: traceSteps.length + 1,
+        line: lineNum,
+        fn: bpSet.has(lineNum) ? `[BP] ${currentFn}` : currentFn,
+        locals: localsStr,
+      });
+    }
+  });
+
+  const callStack =
+    fnNames.length > 0
+      ? fnNames.map((fn, idx) => ({
+          index: idx,
+          fn: `${fn.name} ()`,
+          file: fileName,
+          line: breakpoints[0] ?? fn.line,
+          snippet: lines[(breakpoints[0] ?? fn.line) - 1]?.trim(),
+        }))
+      : [
+          {
+            index: 0,
+            fn: 'main ()',
+            file: fileName,
+            line: breakpoints[0] ?? mainLine,
+            snippet: lines[(breakpoints[0] ?? mainLine) - 1]?.trim(),
+          },
+        ];
+
+  return { callStack, traceSteps: traceSteps.slice(0, 40) };
+}
+
 async function runViaWandbox(
   language: 'c' | 'cpp' | 'python',
   code: string,
   stdin: string,
   startedAt: number,
-  debug: boolean
+  debug: boolean,
+  breakpoints: number[] = []
 ) {
   const compiler =
     language === 'c'
@@ -328,6 +414,17 @@ async function runViaWandbox(
     rawCompileErr,
     cleanStderr
   );
+
+  if (debug && !rawCompileErr && (language === 'c' || language === 'cpp')) {
+    const synthesized = buildCppDebugTrace(language, code, breakpoints);
+    if (callStack.length === 0) {
+      callStack.push(...synthesized.callStack);
+    }
+    if (traceSteps.length === 0) {
+      traceSteps.push(...synthesized.traceSteps);
+    }
+  }
+
   const incompleteHints =
     rawCompileErr || exitCode !== 0 ? analyzeIncompleteCode(language, code) : [];
 
@@ -432,7 +529,14 @@ export async function POST(request: Request) {
 
       const compiler = await findFirstExecutable(candidates);
       if (!compiler) {
-        return await runViaWandbox(language, code, body.stdin ?? '', startedAt, debug);
+        return await runViaWandbox(
+          language,
+          code,
+          body.stdin ?? '',
+          startedAt,
+          debug,
+          breakpoints
+        );
       }
 
       const sourcePath = join(

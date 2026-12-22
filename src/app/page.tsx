@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { Capacitor } from '@capacitor/core';
 import {
   AlertTriangle,
@@ -12,16 +13,14 @@ import {
   FileText,
   FolderGit2,
   GitBranch,
-  GripVertical,
-  ListChecks,
   LogIn,
   LogOut,
   MessageSquarePlus,
+  MoreHorizontal,
   Palette,
   PanelLeft,
-  PanelRight,
+  Plus,
   RefreshCw,
-  RotateCcw,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -35,23 +34,40 @@ import { CommandPalette } from '@/components/command-palette';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { ErrorToast } from '@/components/error-toast';
 import { AppleNotesQuick } from '@/components/apple-notes-quick';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { FeedbackModal } from '@/components/feedback-modal';
-import { FloatingGemini } from '@/components/floating-gemini';
-import { GitWorkspace } from '@/components/git-workspace';
 import { LeftNavRail } from '@/components/left-nav-rail';
+import {
+  ProfileDialog,
+  type UserProfile,
+} from '@/components/profile-dialog';
 import {
   NotesWorkspace,
   type NotesImportSummary,
 } from '@/components/notes-workspace';
-import { QuickCaptureBar } from '@/components/quick-capture-bar';
 import { ResizeHandle } from '@/components/resize-handle';
+import {
+  CaptureListSkeleton,
+  Sheet,
+  StatusChip,
+  Toast,
+} from '@/components/ui';
+
+const FloatingGemini = dynamic(
+  () => import('@/components/floating-gemini').then((m) => m.FloatingGemini),
+  { ssr: false }
+);
+const GitWorkspace = dynamic(
+  () => import('@/components/git-workspace').then((m) => m.GitWorkspace),
+  { ssr: false }
+);
 import {
   buildOptimisticFolder,
   buildOptimisticItem,
   listActiveFolders,
   listActiveItems,
   listCachedCalendarEvents,
-  parseCaptureInput,
   persistFolder,
   persistFoldersAndItemsBulk,
   persistItem,
@@ -61,6 +77,7 @@ import {
   updateLocalFolder,
   updateLocalItem,
 } from '@/lib/db/indexeddb';
+import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { useLocalFirstSync } from '@/lib/db/use-local-first-sync';
 import {
   createWorkspaceBackupJson,
@@ -78,8 +95,6 @@ import {
   syncTaskWithGoogleCalendar,
 } from '@/lib/gcal/client';
 import {
-  NAV_SECTIONS,
-  defaultCaptureModeForSection,
   fromDatetimeLocalValue,
   getLocalDayBounds,
   type NavSection,
@@ -120,6 +135,7 @@ function MobileNavIcon({ section }: { section: NavSection }) {
 }
 
 export default function HomePage() {
+  const router = useRouter();
   const { settings, updateSettings, cycleTheme, resetLayout } =
     useWorkspaceSettings();
 
@@ -131,12 +147,10 @@ export default function HomePage() {
 
   const [hydrated, setHydrated] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [activeSection, setActiveSection] = useState<NavSection>('notes');
-
-  const [captureText, setCaptureText] = useState('');
-  const [captureMode, setCaptureMode] = useState<ItemType>('quick');
-  const [captureDueAt, setCaptureDueAt] = useState('');
-  const [captureSyncGcal, setCaptureSyncGcal] = useState(false);
+  const [activeSection, setActiveSection] = useState<NavSection>('quick');
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [profileDialogOpen, setProfileDialogOpen] = useState(false);
+  const [profileIsSetup, setProfileIsSetup] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -148,17 +162,26 @@ export default function HomePage() {
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const [syncPanelOpen, setSyncPanelOpen] = useState(false);
   const syncPanelPresence = useAnimatedPresence(syncPanelOpen, 300);
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const themeMenuPresence = useAnimatedPresence(themeMenuOpen, 260);
+  const [themeFilter, setThemeFilter] = useState('');
+  const [allThemesOpen, setAllThemesOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const moreMenuPresence = useAnimatedPresence(moreMenuOpen, 260);
+  const [mobileAddOpen, setMobileAddOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [mobileAddType, setMobileAddType] = useState<'quick' | 'task' | 'shopping'>('quick');
+  const [mobileAddTitle, setMobileAddTitle] = useState('');
+  const [mobileAddDue, setMobileAddDue] = useState('');
+  const [gitSandboxCount, setGitSandboxCount] = useState(0);
   const [draggingLeft, setDraggingLeft] = useState(false);
-  const [draggingRight, setDraggingRight] = useState(false);
   const [hoverLeftOpen, setHoverLeftOpen] = useState(false);
-  const [hoverRightOpen, setHoverRightOpen] = useState(false);
   const [undoState, setUndoState] = useState<UndoState | null>(null);
 
   const captureInputRef = useRef<HTMLTextAreaElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const notePushTimerRef = useRef<number | null>(null);
   const leftHoverTimerRef = useRef<number | null>(null);
-  const rightHoverTimerRef = useRef<number | null>(null);
 
   const scheduleHoverLeft = useCallback(
     (open: boolean) => {
@@ -173,21 +196,6 @@ export default function HomePage() {
       }, delay);
     },
     [settings.autoHideRails, settings.showLeftRail, settings.hoverRevealDelayMs]
-  );
-
-  const scheduleHoverRight = useCallback(
-    (open: boolean) => {
-      if (rightHoverTimerRef.current) {
-        window.clearTimeout(rightHoverTimerRef.current);
-        rightHoverTimerRef.current = null;
-      }
-      if (!settings.autoHideRails || settings.showRightRail) return;
-      const delay = open ? settings.hoverRevealDelayMs : 180;
-      rightHoverTimerRef.current = window.setTimeout(() => {
-        setHoverRightOpen(open);
-      }, delay);
-    },
-    [settings.autoHideRails, settings.showRightRail, settings.hoverRevealDelayMs]
   );
 
   const handleLeftMouseEnter = useCallback(
@@ -309,9 +317,40 @@ export default function HomePage() {
     return () => window.clearTimeout(timer);
   }, [user?.id, refreshCalendar]);
 
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    const supabase = getSupabaseBrowserClient();
+    supabase
+      .from('profiles')
+      .select('id, handle, display_name, title, avatar_seed, is_public')
+      .eq('id', user.id)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (!error && data) {
+          setProfile(data as UserProfile);
+          return;
+        }
+        try {
+          const cached = window.localStorage.getItem(`knowted:profile:${user.id}`);
+          if (cached) {
+            setProfile(JSON.parse(cached) as UserProfile);
+          } else if (!error && !data) {
+            setProfileIsSetup(true);
+            setProfileDialogOpen(true);
+          }
+        } catch {
+          // ignore
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
   const handleSelectSection = useCallback((section: NavSection) => {
     setActiveSection(section);
-    setCaptureMode(defaultCaptureModeForSection(section));
   }, []);
 
   const focusCapture = useCallback((mode: ItemType) => {
@@ -324,7 +363,6 @@ export default function HomePage() {
       return;
     }
     setActiveSection('quick');
-    setCaptureMode('quick');
     requestAnimationFrame(() => {
       captureInputRef.current?.focus();
     });
@@ -449,36 +487,50 @@ export default function HomePage() {
     });
   }
 
-  function handleCreateQuickItem() {
-    const parsed = parseCaptureInput(captureText, captureMode);
-    if (!parsed.title && !parsed.body) return;
+  const handleCaptureToTask = useCallback(
+    (input: { title: string; dueAt: string | null; type: 'task' | 'shopping' }) => {
+      const nextItem = buildOptimisticItem({
+        type: input.type,
+        title: input.title,
+        body: '',
+        due_at: input.dueAt,
+        sync_to_gcal: false,
+        user_id: user?.id ?? null,
+      });
+      setItems((prev) => [nextItem, ...prev]);
+      void persistItem(nextItem).then(() => {
+        triggerPush();
+      });
+    },
+    [triggerPush, user?.id]
+  );
 
-    const dueIso =
-      parsed.type === 'task' ? fromDatetimeLocalValue(captureDueAt) : null;
-    const shouldSyncCal = Boolean(
-      parsed.type === 'task' && dueIso && captureSyncGcal
-    );
+  const handleConvertNoteToTask = useCallback(
+    (item: Item) => {
+      handleUpdateItem(item.id, { type: 'task' });
+      setActiveSection('agenda');
+    },
+    [handleUpdateItem]
+  );
 
-    const nextItem = buildOptimisticItem({
-      type: parsed.type,
-      title: parsed.title || parsed.body,
-      body: parsed.title ? parsed.body : '',
-      due_at: dueIso,
-      sync_to_gcal: shouldSyncCal,
-      user_id: user?.id ?? null,
-    });
-
-    setItems((prev) => [nextItem, ...prev]);
-    setCaptureText('');
-    setCaptureDueAt('');
-    setCaptureSyncGcal(false);
-
-    void persistItem(nextItem).then(() => {
-      triggerPush();
-      if (nextItem.sync_to_gcal && nextItem.due_at) {
-        syncTaskInBackground(nextItem);
-      }
-    });
+  function handleMobileAddSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const title = mobileAddTitle.trim();
+    if (!title) return;
+    if (mobileAddType === 'quick') {
+      handleCreateQuickNoteDirect(title, '', null);
+      setActiveSection('quick');
+    } else {
+      handleCaptureToTask({
+        title,
+        dueAt: mobileAddType === 'task' ? fromDatetimeLocalValue(mobileAddDue) : null,
+        type: mobileAddType,
+      });
+      setActiveSection('agenda');
+    }
+    setMobileAddTitle('');
+    setMobileAddDue('');
+    setMobileAddOpen(false);
   }
 
   function handleCreateTask(input: {
@@ -834,24 +886,6 @@ export default function HomePage() {
     });
   }
 
-  function handleClearCompleted(completedIds: string[]) {
-    if (completedIds.length === 0) return;
-    const idSet = new Set(completedIds);
-    const targets = items.filter((item) => idSet.has(item.id));
-    setItems((prev) => prev.filter((item) => !idSet.has(item.id)));
-
-    void Promise.all(
-      targets.map(async (target) => {
-        const deleted = await softDeleteLocalItem(target.id);
-        if (deleted?.gcal_event_id) {
-          syncTaskInBackground(deleted);
-        }
-      })
-    ).then(() => {
-      triggerPush();
-    });
-  }
-
   function handleSoftDelete(target: Item) {
     if (undoState) {
       window.clearTimeout(undoState.timerId);
@@ -898,6 +932,25 @@ export default function HomePage() {
     });
   }
 
+  useEffect(() => {
+    const readSandboxCount = () => {
+      try {
+        const raw = window.localStorage.getItem('personal-os:practice-git-v1');
+        if (!raw) {
+          setGitSandboxCount(0);
+          return;
+        }
+        const parsed = JSON.parse(raw) as { commits?: unknown[] };
+        setGitSandboxCount(Array.isArray(parsed.commits) ? parsed.commits.length : 0);
+      } catch {
+        setGitSandboxCount(0);
+      }
+    };
+    readSandboxCount();
+    window.addEventListener('storage', readSandboxCount);
+    return () => window.removeEventListener('storage', readSandboxCount);
+  }, [activeSection]);
+
   const sectionCounts = useMemo(() => {
     const { startMs, endMs, dayKey } = getLocalDayBounds();
     const linkedIds = new Set(
@@ -926,13 +979,11 @@ export default function HomePage() {
       }
     }
 
-    let taskCount = 0;
     let quickCount = 0;
     let noteCount = 0;
 
     for (const item of items) {
       if (item.type === 'task' || item.type === 'shopping') {
-        taskCount += 1;
         if (item.type === 'task' && item.due_at) {
           const dueMs = Date.parse(item.due_at);
           if (!Number.isNaN(dueMs) && dueMs >= startMs && dueMs <= endMs) {
@@ -949,19 +1000,12 @@ export default function HomePage() {
     return {
       quick: quickCount,
       notes: noteCount,
-      git: 0,
+      git: gitSandboxCount,
       'git-inspector': 0,
       agenda: agendaCount,
     } satisfies Record<NavSection, number>;
-  }, [items, calendarEvents]);
+  }, [items, calendarEvents, gitSandboxCount]);
 
-  const tasksList = useMemo(
-    () =>
-      items.filter(
-        (item) => item.type === 'task' || item.type === 'shopping'
-      ),
-    [items]
-  );
   const notesList = useMemo(
     () => items.filter((item) => item.type === 'note'),
     [items]
@@ -987,8 +1031,9 @@ export default function HomePage() {
     [items, folders]
   );
 
-  const syncLabel =
-    syncState === 'synced'
+  const syncLabel = !user
+    ? 'Local only'
+    : syncState === 'synced'
       ? 'Synced'
       : syncState === 'syncing'
         ? 'Syncing'
@@ -997,7 +1042,9 @@ export default function HomePage() {
           : 'Offline';
 
   const currentThemeLabel =
-    THEME_OPTIONS.find((t) => t.id === settings.theme)?.label ?? 'Evening';
+    settings.theme === 'system'
+      ? 'System'
+      : (THEME_OPTIONS.find((t) => t.id === settings.theme)?.label ?? 'Evening');
 
   const handleLeftSelectSection = useCallback(
     (section: NavSection) => {
@@ -1015,10 +1062,6 @@ export default function HomePage() {
     setHoverLeftOpen(false);
   }, [settings.showLeftRail, updateSettings]);
 
-  const handleRefreshCalendar = useCallback(() => {
-    void refreshCalendar();
-  }, [refreshCalendar]);
-
   const activeNote = useMemo(
     () =>
       activeNoteId
@@ -1033,10 +1076,6 @@ export default function HomePage() {
     },
     [handleUpdateItem]
   );
-
-  const handleOpenAuth = useCallback(() => {
-    setAuthModalOpen(true);
-  }, []);
 
   const handleSwapMainPane = useCallback(
     (target: MainPaneId) => {
@@ -1179,7 +1218,7 @@ export default function HomePage() {
                   ? `Signed in as ${user.email ?? 'user'}. Click for sync details.`
                   : 'Sign in to enable Supabase cloud sync'
               }
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-transparent px-3 font-mono text-[11px] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-transparent px-3 font-mono text-[11px] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
             >
               {syncState === 'synced' ? (
                 <Cloud className="h-4 w-4 stroke-[1.5] text-[var(--accent-sage)]" />
@@ -1328,7 +1367,7 @@ export default function HomePage() {
             tabIndex={settings.showTopBar ? 0 : -1}
             onClick={() => setPaletteOpen(true)}
             aria-label="Search or run command"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-transparent text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)] sm:hidden"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-transparent text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)] sm:hidden"
           >
             <Search className="h-4 w-4 stroke-[1.5]" />
           </button>
@@ -1343,7 +1382,7 @@ export default function HomePage() {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search (/)"
               aria-label="Search items"
-              className="h-8 w-full rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-8 pr-7 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
+              className="h-8 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-8 pr-7 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
             />
             {searchQuery ? (
               <button
@@ -1357,76 +1396,234 @@ export default function HomePage() {
             ) : null}
           </div>
 
-          <button
-            type="button"
-            tabIndex={settings.showTopBar ? 0 : -1}
-            onClick={(e) => cycleTheme({ clientX: e.clientX, clientY: e.clientY })}
-            aria-label="Cycle color theme"
-            title="Cycle theme (radial transition)"
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-transparent px-3 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
-          >
-            <Palette className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-peach)]" />
-            <span className="hidden sm:inline">{currentThemeLabel}</span>
-          </button>
-
-          {geminiOrbHidden ? (
+          <div className="relative">
             <button
               type="button"
               tabIndex={settings.showTopBar ? 0 : -1}
-              onClick={() => setGeminiOrbHidden(false)}
-              aria-label="Restore floating Gemini AI button"
-              title="Show floating Gemini AI"
-              className="inline-flex h-8 items-center gap-1 rounded-full border border-[var(--accent-gold)]/50 bg-[var(--bg-surface)] px-2.5 font-mono text-[11px] text-[var(--accent-gold)] transition-colors hover:border-[var(--accent-gold)]"
+              onClick={() => {
+                setMoreMenuOpen(false);
+                setThemeMenuOpen((prev) => !prev);
+              }}
+              aria-label="Choose color theme"
+              aria-expanded={themeMenuOpen}
+              title="Choose color theme"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-transparent px-2.5 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
             >
-              <Sparkles className="h-3.5 w-3.5 stroke-[1.5]" />
-              <span className="hidden sm:inline">Gemini AI</span>
+              <Palette className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-peach)]" />
+              <span className="hidden sm:inline">{currentThemeLabel}</span>
             </button>
-          ) : null}
 
-          <button
-            type="button"
-            tabIndex={settings.showTopBar ? 0 : -1}
-            onClick={() => setFeedbackOpen(true)}
-            aria-label="Send tester feedback"
-            title="Send tester feedback"
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-transparent px-2.5 font-mono text-[11px] text-[var(--accent-peach)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)]"
-          >
-            <MessageSquarePlus className="h-3.5 w-3.5 stroke-[1.5]" />
-            <span className="hidden lg:inline">Feedback</span>
-          </button>
+            {themeMenuPresence.mounted ? (
+              <div
+                className={`fixed top-14 right-3 left-3 z-50 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[11px] sm:left-auto sm:w-80 md:absolute md:top-10 md:right-0 ${
+                  themeMenuPresence.closing ? 'pos-pop-out' : 'pos-pop-in'
+                }`}
+              >
+                <div className="mb-2 flex items-center justify-between gap-1.5">
+                  {(
+                    [
+                      { id: 'evening', label: 'Evening', dot: '#1B1815' },
+                      { id: 'paper', label: 'Paper', dot: '#F6F2E9' },
+                      { id: 'system', label: 'System', dot: '#5C6E4E' },
+                    ] as const
+                  ).map((preset) => {
+                    const active = settings.theme === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={(e) => {
+                          updateSettings(
+                            { theme: preset.id },
+                            { clientX: e.clientX, clientY: e.clientY }
+                          );
+                          setThemeMenuOpen(false);
+                        }}
+                        className={`flex flex-1 items-center justify-center gap-1.5 rounded-md border px-2 py-1.5 text-[11px] transition-colors ${
+                          active
+                            ? 'border-[var(--accent-sage)] bg-[var(--bg-surface)] text-[var(--ink-primary)]'
+                            : 'border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        <span
+                          style={{ backgroundColor: preset.dot }}
+                          className="h-2.5 w-2.5 rounded-sm border border-[var(--border-hairline)]"
+                        />
+                        <span>{preset.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
 
-          <button
-            type="button"
-            tabIndex={settings.showTopBar ? 0 : -1}
-            onClick={() => setAccessibilityOpen(true)}
-            aria-label="Open accessibility and appearance settings"
-            title="Accessibility & Layout (Cmd+,)"
-            className="inline-flex h-8 items-center gap-1.5 border border-transparent px-2.5 font-mono text-[11px] text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5 stroke-[1.5]" />
-            <span className="hidden lg:inline">Layout</span>
-          </button>
+                <button
+                  type="button"
+                  onClick={() => setAllThemesOpen((prev) => !prev)}
+                  className="mb-2 flex w-full items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] text-[var(--text-muted)] hover:text-[var(--text)]"
+                >
+                  <span>Advanced: All themes ({THEME_OPTIONS.length})</span>
+                  <span>{allThemesOpen ? 'Hide' : 'Show'}</span>
+                </button>
 
-          <button
-            type="button"
-            tabIndex={settings.showTopBar ? 0 : -1}
-            onClick={() =>
-              updateSettings({ showRightRail: !settings.showRightRail })
-            }
-            aria-label={
-              settings.showRightRail
-                ? 'Hide right agenda rail'
-                : 'Show right agenda rail'
-            }
-            title="Toggle right Agenda rail (Cmd+J)"
-            className={`hidden h-8 w-8 items-center justify-center border transition-colors min-[1200px]:inline-flex ${
-              settings.showRightRail
-                ? 'border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]'
-                : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--accent-sage)]'
-            }`}
-          >
-            <PanelRight className="h-4 w-4 stroke-[1.5]" />
-          </button>
+                {allThemesOpen ? (
+                <>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <input
+                    type="search"
+                    value={themeFilter}
+                    onChange={(e) => setThemeFilter(e.target.value)}
+                    placeholder={`Filter ${THEME_OPTIONS.length} themes...`}
+                    aria-label="Filter themes"
+                    className="h-7 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-[11px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setThemeMenuOpen(false)}
+                    aria-label="Close theme picker"
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]"
+                  >
+                    <X className="h-3.5 w-3.5 stroke-[1.5]" />
+                  </button>
+                </div>
+
+                <div className="max-h-60 space-y-3 overflow-y-auto pr-1">
+                  {(['Dark', 'Light'] as const).map((group) => {
+                    const q = themeFilter.trim().toLowerCase();
+                    const entries = THEME_OPTIONS.filter((t) => {
+                      const matchesGroup = group === 'Light' ? Boolean(t.isLight) : !t.isLight;
+                      if (!matchesGroup) return false;
+                      if (!q) return true;
+                      return (
+                        t.label.toLowerCase().includes(q) ||
+                        t.subtitle.toLowerCase().includes(q)
+                      );
+                    });
+                    if (entries.length === 0) return null;
+                    return (
+                      <div key={group}>
+                        <p className="mb-1.5 px-1 text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
+                          {group} ({entries.length})
+                        </p>
+                        <div className="grid grid-cols-2 gap-1">
+                          {entries.map((opt) => {
+                            const active = settings.theme === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={(e) => {
+                                  updateSettings(
+                                    { theme: opt.id },
+                                    { clientX: e.clientX, clientY: e.clientY }
+                                  );
+                                  setThemeMenuOpen(false);
+                                }}
+                                className={`flex items-center gap-2 rounded-md border px-2 py-1.5 text-left transition-colors ${
+                                  active
+                                    ? 'border-[var(--accent-sage)] bg-[var(--bg-surface)] text-[var(--ink-primary)]'
+                                    : 'border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]'
+                                }`}
+                              >
+                                <span className="flex shrink-0 items-center gap-0.5">
+                                  {opt.swatches.map((hex, i) => (
+                                    <span
+                                      key={i}
+                                      style={{ backgroundColor: hex }}
+                                      className="h-2.5 w-2.5 rounded-sm border border-[var(--border-hairline)]"
+                                    />
+                                  ))}
+                                </span>
+                                <span className="truncate text-[11px]">{opt.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                </>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="relative">
+            <button
+              type="button"
+              tabIndex={settings.showTopBar ? 0 : -1}
+              onClick={() => {
+                setThemeMenuOpen(false);
+                setMoreMenuOpen((prev) => !prev);
+              }}
+              aria-label="More workspace options"
+              aria-expanded={moreMenuOpen}
+              title="Feedback, Layout & Shortcuts"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-transparent text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+            >
+              <MoreHorizontal className="h-4 w-4 stroke-[1.5]" />
+            </button>
+
+            {moreMenuPresence.mounted ? (
+              <div
+                className={`absolute top-10 right-0 z-50 w-56 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-1.5 font-mono text-[11px] ${
+                  moreMenuPresence.closing ? 'pos-pop-out' : 'pos-pop-in'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    setFeedbackOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[var(--accent-peach)] transition-colors hover:bg-[var(--bg-surface)]"
+                >
+                  <MessageSquarePlus className="h-3.5 w-3.5 stroke-[1.5]" />
+                  <span>Send Feedback</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    setAccessibilityOpen(true);
+                  }}
+                  className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-surface)]"
+                >
+                  <span className="flex items-center gap-2">
+                    <SlidersHorizontal className="h-3.5 w-3.5 stroke-[1.5]" />
+                    <span>Layout &amp; Settings</span>
+                  </span>
+                  <span className="text-[10px] text-[var(--ink-muted)]">Cmd+,</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    setPaletteOpen(true);
+                  }}
+                  className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-surface)]"
+                >
+                  <span className="flex items-center gap-2">
+                    <Command className="h-3.5 w-3.5 stroke-[1.5]" />
+                    <span>Command Palette</span>
+                  </span>
+                  <span className="text-[10px] text-[var(--ink-muted)]">Cmd+K</span>
+                </button>
+                {geminiOrbHidden ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setGeminiOrbHidden(false);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[var(--accent-gold)] transition-colors hover:bg-[var(--bg-surface)]"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 stroke-[1.5]" />
+                    <span>Show Gemini AI</span>
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
 
           {authReady ? (
             user ? (
@@ -1436,59 +1633,26 @@ export default function HomePage() {
                 onClick={() => void signOut()}
                 title={`Signed in as ${user.email ?? 'account'} — click to sign out`}
                 aria-label="Sign out"
-                className="inline-flex h-8 items-center gap-1.5 border border-transparent px-2.5 text-xs font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-transparent px-2.5 text-xs font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
               >
                 <LogOut className="h-4 w-4 stroke-[1.5]" />
                 <span className="hidden sm:inline">Sign out</span>
               </button>
             ) : (
-              <button
-                type="button"
+              <Link
+                href="/login"
                 tabIndex={settings.showTopBar ? 0 : -1}
-                onClick={() => setAuthModalOpen(true)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-3 text-xs font-medium text-[var(--on-accent)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--accent-strong)] bg-[var(--accent-strong)] px-3 text-xs font-medium text-[var(--on-accent)] hover:opacity-90"
               >
                 <LogIn className="h-4 w-4 stroke-[1.5]" />
                 <span>Sign in</span>
-              </button>
+              </Link>
             )
           ) : null}
-
-          <button
-            type="button"
-            tabIndex={settings.showTopBar ? 0 : -1}
-            onClick={() => setPaletteOpen(true)}
-            aria-label="Open command palette"
-            className="hidden h-8 items-center gap-1.5 border border-transparent px-2.5 font-mono text-xs text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] md:inline-flex"
-          >
-            <Command className="h-3 w-3 stroke-[1.5]" />
-            <span>K</span>
-          </button>
         </div>
       </header>
 
-      {/* Subtle corner restore button when Top Bar is hidden */}
-      {!settings.showTopBar ? (
-        <div className="fixed top-2 right-3 z-30 flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => updateSettings({ showTopBar: true })}
-            className="border border-transparent bg-[var(--bg-surface)]/90 px-2.5 py-1 font-mono text-[11px] text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]"
-          >
-            Show Bar
-          </button>
-          <button
-            type="button"
-            onClick={() => setAccessibilityOpen(true)}
-            aria-label="Open settings"
-            className="border border-transparent bg-[var(--bg-surface)]/90 p-1.5 text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5 stroke-[1.5]" />
-          </button>
-        </div>
-      ) : null}
-
-      {/* Edge-to-edge 1 / 2 / 3-pane body */}
+      {/* Edge-to-edge 2-pane body */}
       <div className="relative flex min-h-0 flex-1">
         {/* Half-disc left hover trigger (>0.3s hover reveals left rail) */}
         {settings.autoHideRails && !settings.showLeftRail && !hoverLeftOpen ? (
@@ -1526,6 +1690,13 @@ export default function HomePage() {
             onDragStartPane={() => setDraggedPane('left')}
             paletteKey={settings.shortcuts.openPalette}
             onOpenPalette={() => setPaletteOpen(true)}
+            onOpenSettings={() => setAccessibilityOpen(true)}
+            onExportBackup={handleExportBackup}
+            profile={user ? profile : null}
+            onOpenProfile={() => {
+              setProfileIsSetup(false);
+              setProfileDialogOpen(true);
+            }}
           />
         </div>
 
@@ -1555,30 +1726,70 @@ export default function HomePage() {
           onDrop={() => handleSwapMainPane('center')}
           className="flex min-w-0 flex-1 flex-col [contain:layout_style]"
         >
-          {/* Mobile (<768px) Bottom Thumb-Zone 5-Section Navigation */}
-          <section className="order-2 shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:hidden">
+          {/* Mobile (<768px) Bottom Thumb-Zone Navigation: Today | Notes | (+) | Capture | More */}
+          <section className="order-2 shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 pt-1.5 pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:hidden">
             <nav
               aria-label="Mobile sections"
-              className="grid grid-cols-5 gap-1"
+              className="grid grid-cols-5 items-center gap-1"
             >
-              {NAV_SECTIONS.map((nav) => {
+              {(
+                [
+                  { id: 'agenda', label: 'Today', section: 'agenda' as NavSection },
+                  { id: 'notes', label: 'Notes', section: 'notes' as NavSection },
+                ] as const
+              ).map((nav) => {
                 const isActive = activeSection === nav.section;
                 return (
                   <button
-                    key={nav.section}
+                    key={nav.id}
                     type="button"
                     onClick={() => handleSelectSection(nav.section)}
-                    className={`inline-flex min-h-[44px] flex-col items-center justify-center gap-0.5 border px-1 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] ${
+                    className={`inline-flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-md border px-1 text-[10px] font-medium transition-colors ${
                       isActive
                         ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
-                        : 'border-transparent bg-[var(--bg-surface)] text-[var(--ink-muted)] hover:border-[var(--border-hairline)]'
+                        : 'border-transparent text-[var(--ink-muted)] hover:bg-[var(--bg-surface)]'
                     }`}
                   >
                     <MobileNavIcon section={nav.section} />
-                    <span>{nav.label}</span>
+                    <span className="truncate">{nav.label}</span>
                   </button>
                 );
               })}
+
+              <button
+                type="button"
+                onClick={() => setMobileAddOpen(true)}
+                aria-label="Quick capture"
+                className="mx-auto inline-flex h-10 w-12 items-center justify-center rounded-md border border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)] shadow-none hover:opacity-90"
+              >
+                <Plus className="h-5 w-5 stroke-[2]" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSelectSection('quick')}
+                className={`inline-flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-md border px-1 text-[10px] font-medium transition-colors ${
+                  activeSection === 'quick'
+                    ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                    : 'border-transparent text-[var(--ink-muted)] hover:bg-[var(--bg-surface)]'
+                }`}
+              >
+                <MobileNavIcon section="quick" />
+                <span className="truncate">Capture</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMobileMoreOpen(true)}
+                className={`inline-flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-md border px-1 text-[10px] font-medium transition-colors ${
+                  activeSection === 'git' || activeSection === 'git-inspector'
+                    ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                    : 'border-transparent text-[var(--ink-muted)] hover:bg-[var(--bg-surface)]'
+                }`}
+              >
+                <MoreHorizontal className="h-4 w-4 stroke-[1.5]" />
+                <span className="truncate">More</span>
+              </button>
             </nav>
           </section>
 
@@ -1587,47 +1798,33 @@ export default function HomePage() {
             aria-label="Workspace content"
             className="order-1 min-h-0 flex-1 overflow-hidden md:order-2"
           >
-            {undoState ? (
-              <div className="mx-4 mt-4 flex items-center justify-between gap-3 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs md:mx-5">
-                <span className="truncate text-[var(--ink-primary)]">
-                  Deleted &ldquo;{undoState.item.title || 'item'}&rdquo;
-                </span>
-                <div className="flex shrink-0 items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleUndoDelete}
-                    className="inline-flex items-center gap-1 border border-[var(--accent-sage)] px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--accent-sage)] hover:bg-[var(--accent-sage)] hover:text-[var(--on-accent)]"
-                  >
-                    <RotateCcw className="h-3 w-3 stroke-[1.5]" />
-                    <span>Undo</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      window.clearTimeout(undoState.timerId);
-                      setUndoState(null);
-                    }}
-                    aria-label="Dismiss undo"
-                    className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                  >
-                    <X className="h-3.5 w-3.5 stroke-[1.5]" />
-                  </button>
-                </div>
-              </div>
-            ) : null}
+            <Toast
+              open={Boolean(undoState)}
+              message={
+                undoState
+                  ? `Deleted "${undoState.item.title || 'item'}"`
+                  : ''
+              }
+              actionLabel="Undo"
+              onAction={handleUndoDelete}
+              onDismiss={() => {
+                if (undoState) window.clearTimeout(undoState.timerId);
+                setUndoState(null);
+              }}
+            />
 
             <ErrorBoundary
               key={activeSection}
               paneName={
                 activeSection === 'notes'
-                  ? 'Codebases Workspace'
+                  ? 'Notes'
                   : activeSection === 'quick'
-                    ? 'Notes'
+                    ? 'Capture'
                     : activeSection === 'git'
                       ? 'Git Sandbox'
                       : activeSection === 'git-inspector'
                         ? 'Git Inspector'
-                        : 'Deadlines'
+                        : 'Today'
               }
             >
             <div key={activeSection} className="pos-flow-in h-full min-h-0">
@@ -1679,11 +1876,7 @@ export default function HomePage() {
               />
             ) : activeSection === 'quick' ? (
               !hydrated ? (
-                <div className="p-4">
-                  <div className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-8 text-center font-mono text-xs text-[var(--ink-muted)]">
-                    Loading local IndexedDB cache...
-                  </div>
-                </div>
+                <CaptureListSkeleton />
               ) : (
                 <AppleNotesQuick
                   items={quickList}
@@ -1698,6 +1891,9 @@ export default function HomePage() {
                   }
                   onDeleteNotesFolder={handleDeleteFolder}
                   onInsertToCodebases={handleInsertNotesToCodebases}
+                  onCaptureToTask={handleCaptureToTask}
+                  onConvertNoteToTask={handleConvertNoteToTask}
+                  captureInputRef={captureInputRef}
                 />
               )
             ) : activeSection === 'git' ? (
@@ -1729,116 +1925,143 @@ export default function HomePage() {
             </div>
             </ErrorBoundary>
           </section>
-        </main>
 
-        {settings.showRightRail ? (
-          <div
-            style={{ order: settings.paneOrder.indexOf('right') * 2 - 1 }}
-            className="hidden min-[1200px]:flex"
-          >
-            <ResizeHandle
-              label="Resize right agenda rail"
-              value={settings.rightRailWidth}
-              min={260}
-              max={560}
-              direction="grow-left"
-              onChange={(next) => updateSettings({ rightRailWidth: next })}
-              onDraggingChange={setDraggingRight}
-              className="hidden min-[1200px]:flex"
+          {/* Desktop quiet bottom status line */}
+          <footer className="order-3 hidden h-7 shrink-0 items-center justify-between border-t border-[var(--border)] bg-[var(--bg-surface)] px-4 font-mono text-[11px] text-[var(--text-muted)] md:flex">
+            <StatusChip
+              state={
+                !user
+                  ? 'local-only'
+                  : syncState === 'synced'
+                    ? 'synced'
+                    : syncState === 'syncing'
+                      ? 'syncing'
+                      : syncState === 'error'
+                        ? 'error'
+                        : 'local-only'
+              }
+              pendingCount={pendingLocalCount}
             />
-          </div>
-        ) : null}
-
-        {/* Right hover hot-zone when auto-hidden */}
-        {settings.autoHideRails && !settings.showRightRail ? (
-          <div
-            aria-hidden="true"
-            onMouseEnter={() => scheduleHoverRight(true)}
-            onMouseLeave={() => scheduleHoverRight(false)}
-            className="fixed top-13 right-0 bottom-0 z-30 hidden w-3 hover:bg-[var(--accent-sage)]/15 min-[1200px]:block"
-          />
-        ) : null}
-
-        {/* Pane 3 (Desktop >=1200px): Resizable, Draggable & Pinnable Right Agenda Rail */}
-        <aside
-          aria-label="Google Calendar agenda"
-          aria-hidden={!settings.showRightRail && !hoverRightOpen}
-          onDragOver={(e) => {
-            if (draggedPane && draggedPane !== 'right') e.preventDefault();
-          }}
-          onDrop={() => handleSwapMainPane('right')}
-          onMouseEnter={() => scheduleHoverRight(true)}
-          onMouseLeave={() => scheduleHoverRight(false)}
-          onClick={() => {
-            if (!settings.showRightRail && hoverRightOpen) {
-              updateSettings({ showRightRail: true });
-              setHoverRightOpen(false);
-            }
-          }}
-          style={{
-            order: settings.paneOrder.indexOf('right') * 2,
-            width:
-              settings.showRightRail || hoverRightOpen
-                ? `${settings.rightRailWidth}px`
-                : '0px',
-          }}
-          className={`${
-            !settings.showRightRail
-              ? 'fixed top-13 right-0 bottom-0 z-40 will-change-[transform,opacity]'
-              : 'relative shrink-0'
-          } hidden flex-col overflow-hidden bg-[var(--bg-canvas)] min-[1200px]:flex ${
-            settings.showRightRail || hoverRightOpen
-              ? 'border-l border-[var(--border-hairline)] opacity-100 translate-x-0'
-              : 'pointer-events-none border-l-0 opacity-0 translate-x-4'
-          } ${
-            draggingRight
-              ? 'transition-none'
-              : 'transition-[width,transform,opacity] duration-[360ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
-          }`}
-        >
-          <div
-            style={{ width: `${settings.rightRailWidth}px` }}
-            className="flex min-h-0 flex-1 flex-col"
-          >
-            <div
-              draggable
-              onDragStart={() => setDraggedPane('right')}
-              title="Drag Deadlines rail to rearrange"
-              className="flex shrink-0 cursor-grab items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 active:cursor-grabbing"
-            >
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
-                <GripVertical className="h-3 w-3 stroke-[1.5] opacity-60" />
-                <Calendar className="h-3 w-3 stroke-[1.5] text-[var(--accent-sage)]" />
-                <span>Deadlines</span>
-              </span>
+            <div className="flex items-center gap-3">
+              <span>{currentThemeLabel}</span>
             </div>
-
-            <div
-              style={{ padding: 'var(--space-panel)' }}
-              className="min-h-0 flex-1 overflow-y-auto"
-            >
-              <ErrorBoundary paneName="Deadlines Rail">
-                <AgendaView
-                  items={items}
-                  nowMs={nowMs}
-                  calendarEvents={calendarEvents}
-                  gcalConnected={gcalConnected}
-                  gcalLoading={gcalLoading}
-                  isSignedIn={Boolean(user)}
-                  searchQuery={searchQuery}
-                  compact
-                  onRefreshCalendar={handleRefreshCalendar}
-                  onOpenAuth={handleOpenAuth}
-                  onCreateDeadline={handleCreateTask}
-                  onToggleComplete={handleToggleComplete}
-                  onUpdate={handleUpdateItem}
-                  onDelete={handleSoftDelete}
-                />
-              </ErrorBoundary>
-            </div>
-          </div>
-        </aside>
+          </footer>
+        </main>
       </div>
+
+      {/* Mobile (+) Quick Capture Bottom Sheet */}
+      <Sheet
+        open={mobileAddOpen}
+        onClose={() => setMobileAddOpen(false)}
+        title="New Capture"
+      >
+        <form onSubmit={handleMobileAddSubmit}>
+          <div className="mb-3 flex gap-1.5 font-mono text-xs">
+            {(
+              [
+                { id: 'quick', label: 'Quick note' },
+                { id: 'task', label: 'Task' },
+                { id: 'shopping', label: 'Checklist' },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setMobileAddType(t.id)}
+                className={`min-h-[36px] flex-1 rounded-[var(--radius-sm)] border py-1.5 ${
+                  mobileAddType === t.id
+                    ? 'border-[var(--accent-strong)] bg-[var(--accent-strong)] text-[var(--on-accent)]'
+                    : 'border-[var(--border)] text-[var(--text-muted)]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <input
+            type="text"
+            autoFocus
+            value={mobileAddTitle}
+            onChange={(e) => setMobileAddTitle(e.target.value)}
+            placeholder={
+              mobileAddType === 'quick'
+                ? 'Jot a thought...'
+                : mobileAddType === 'task'
+                  ? 'Task title...'
+                  : 'Checklist item...'
+            }
+            className="mb-2.5 h-11 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+          />
+          {mobileAddType === 'task' ? (
+            <input
+              type="datetime-local"
+              value={mobileAddDue}
+              onChange={(e) => setMobileAddDue(e.target.value)}
+              className="mb-3 h-11 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] px-3 font-mono text-xs text-[var(--text)]"
+            />
+          ) : null}
+          <button
+            type="submit"
+            className="h-11 w-full rounded-[var(--radius-sm)] bg-[var(--accent-strong)] font-mono text-xs font-medium text-[var(--on-accent)]"
+          >
+            Save
+          </button>
+        </form>
+      </Sheet>
+
+      {/* Mobile More Bottom Sheet */}
+      <Sheet
+        open={mobileMoreOpen}
+        onClose={() => setMobileMoreOpen(false)}
+        title="Tools & Settings"
+      >
+        <div className="space-y-1 font-mono text-xs">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMoreOpen(false);
+              handleSelectSection('git');
+            }}
+            className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--text)] hover:bg-[var(--bg-surface)]"
+          >
+            <GitBranch className="h-4 w-4 stroke-[1.5]" />
+            <span>Git Sandbox</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMoreOpen(false);
+              handleSelectSection('git-inspector');
+            }}
+            className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--text)] hover:bg-[var(--bg-surface)]"
+          >
+            <FolderGit2 className="h-4 w-4 stroke-[1.5]" />
+            <span>Git Inspector</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMoreOpen(false);
+              setAccessibilityOpen(true);
+            }}
+            className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--text)] hover:bg-[var(--bg-surface)]"
+          >
+            <SlidersHorizontal className="h-4 w-4 stroke-[1.5]" />
+            <span>Settings &amp; Themes</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMoreOpen(false);
+              setFeedbackOpen(true);
+            }}
+            className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--accent-peach)] hover:bg-[var(--bg-surface)]"
+          >
+            <MessageSquarePlus className="h-4 w-4 stroke-[1.5]" />
+            <span>Send Feedback</span>
+          </button>
+        </div>
+      </Sheet>
 
       <CommandPalette
         open={paletteOpen}
@@ -1880,6 +2103,22 @@ export default function HomePage() {
         userEmail={user?.email ?? null}
         onClose={() => setFeedbackOpen(false)}
       />
+
+      {user ? (
+        <ProfileDialog
+          open={profileDialogOpen}
+          isSetup={profileIsSetup}
+          userId={user.id}
+          profile={profile}
+          onSaved={(next) => setProfile(next)}
+          onExportData={handleExportBackup}
+          onDeletedAccount={() => {
+            setProfile(null);
+            router.push('/login');
+          }}
+          onClose={() => setProfileDialogOpen(false)}
+        />
+      ) : null}
 
       <FloatingGemini
         items={items}

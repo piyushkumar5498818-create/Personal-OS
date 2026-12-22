@@ -358,7 +358,7 @@ export function GitWorkspace({
               {mode === 'sandbox' ? 'Git Sandbox' : 'Git Inspector'}
             </h1>
             {mode === 'inspector' && repoData ? (
-              <span className="hidden rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--accent-sage)] sm:inline-flex">
+              <span className="hidden rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--accent-sage)] sm:inline-flex">
                 {repoData.repoName} · {repoData.currentBranch}
               </span>
             ) : null}
@@ -369,7 +369,7 @@ export function GitWorkspace({
               <button
                 type="button"
                 onClick={() => folderInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-peach)] hover:text-[var(--accent-peach)]"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-peach)] hover:text-[var(--accent-peach)]"
                 title="Import any local repository folder to inspect files & languages"
               >
                 <FolderUp className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-peach)]" />
@@ -378,7 +378,7 @@ export function GitWorkspace({
             ) : null}
 
             {mode === 'inspector' ? (
-              <div className="flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[11px]">
+              <div className="flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[11px]">
                 {(
                   [
                     { id: 'repo', label: 'Repo Inspector' },
@@ -389,7 +389,7 @@ export function GitWorkspace({
                     key={t.id}
                     type="button"
                     onClick={() => setTab(t.id)}
-                    className={`rounded-full px-3 py-1 transition-all duration-200 ${
+                    className={`rounded-md px-3 py-1 transition-all duration-200 ${
                       tab === t.id
                         ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
                         : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -406,7 +406,7 @@ export function GitWorkspace({
                   executeCommand('git reset');
                   setLog([]);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 font-mono text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 font-mono text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
               >
                 <RotateCcw className="h-3 w-3 stroke-[1.5]" />
                 <span>Reset Sandbox</span>
@@ -430,12 +430,12 @@ export function GitWorkspace({
                 value={repoPath}
                 onChange={(e) => setRepoPath(e.target.value)}
                 placeholder="Local path (on localhost/Mac) or GitHub owner/repo (e.g. piyushkumar5498818-create/Personal-OS)"
-                className="h-8 min-w-[200px] flex-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
+                className="h-8 min-w-[200px] flex-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={repoLoading}
-                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--accent-sage)] px-3.5 font-mono text-[11px] font-medium text-[var(--on-accent)] disabled:opacity-50"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--accent-sage)] px-3.5 font-mono text-[11px] font-medium text-[var(--on-accent)] disabled:opacity-50"
               >
                 <RefreshCw
                   className={`h-3 w-3 stroke-[1.5] ${repoLoading ? 'animate-spin' : ''}`}
@@ -655,9 +655,9 @@ export function GitWorkspace({
                                     {seg.count} ({seg.pct}%)
                                   </span>
                                 </div>
-                                <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-surface)]">
+                                <div className="h-1 w-full overflow-hidden rounded-md bg-[var(--bg-surface)]">
                                   <div
-                                    className="h-full rounded-full transition-all duration-300"
+                                    className="h-full rounded-md transition-all duration-300"
                                     style={{
                                       width: `${Math.max(4, seg.pct)}%`,
                                       backgroundColor: seg.color,
@@ -695,9 +695,9 @@ export function GitWorkspace({
                                   {c.commits}
                                 </span>
                               </div>
-                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-surface)]">
+                              <div className="h-1.5 w-full overflow-hidden rounded-md bg-[var(--bg-surface)]">
                                 <div
-                                  className="h-full rounded-full"
+                                  className="h-full rounded-md"
                                   style={{
                                     width: `${Math.round((c.commits / maxContributorCommits) * 100)}%`,
                                     backgroundColor:
@@ -825,13 +825,13 @@ export function GitWorkspace({
         ) : tab === 'graph' ? (
           <div key="graph" className="pos-flow-in flex min-h-0 flex-1 flex-col">
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-3 py-2 font-mono text-[11px]">
-              <span className="rounded-full bg-[var(--accent-sage)]/15 px-2.5 py-0.5 text-[10px] text-[var(--accent-sage)]">
+              <span className="rounded-md bg-[var(--accent-sage)]/15 px-2.5 py-0.5 text-[10px] text-[var(--accent-sage)]">
                 Repository Commit &amp; Branch Graph
               </span>
               <button
                 type="button"
                 onClick={() => void inspectLocalRepo()}
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[10px] text-[var(--ink-primary)]"
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[10px] text-[var(--ink-primary)]"
               >
                 <RefreshCw
                   className={`h-3 w-3 stroke-[1.5] ${repoLoading ? 'animate-spin' : ''}`}
@@ -949,7 +949,7 @@ export function GitWorkspace({
                               {r.commit.refs.slice(0, 2).map((ref) => (
                                 <span
                                   key={ref}
-                                  className="shrink-0 rounded-full border border-[var(--accent-peach)]/50 px-2 py-0.5 text-[10px] text-[var(--accent-peach)]"
+                                  className="shrink-0 rounded-md border border-[var(--accent-peach)]/50 px-2 py-0.5 text-[10px] text-[var(--accent-peach)]"
                                 >
                                   {ref}
                                 </span>
@@ -1026,7 +1026,7 @@ export function GitWorkspace({
                     type="button"
                     onClick={() => executeCommand(m.cmd)}
                     title={`Click to run: ${m.cmd}`}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 transition-colors ${
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 transition-colors ${
                       m.done
                         ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)]/15 text-[var(--accent-sage)]'
                         : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-muted)] hover:border-[var(--accent-peach)] hover:text-[var(--ink-primary)]'
@@ -1037,7 +1037,7 @@ export function GitWorkspace({
                   </button>
                 ))}
               </div>
-              <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[var(--accent-peach)]">
+              <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[var(--accent-peach)]">
                 HEAD → {gitState.initialized ? gitState.head : 'uninitialized'}
               </span>
             </div>
@@ -1052,7 +1052,7 @@ export function GitWorkspace({
                       key={q}
                       type="button"
                       onClick={() => executeCommand(q)}
-                      className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 font-mono text-[10px] text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-peach)] hover:text-[var(--accent-peach)]"
+                      className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 font-mono text-[10px] text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-peach)] hover:text-[var(--accent-peach)]"
                     >
                       {q}
                     </button>
@@ -1115,13 +1115,13 @@ export function GitWorkspace({
                     }}
                     placeholder='git status, touch app.cpp, git commit -m "msg"...'
                     aria-label="Practice Git command"
-                    className="h-8 min-w-0 flex-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--accent-peach)] focus:outline-none"
+                    className="h-8 min-w-0 flex-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--accent-peach)] focus:outline-none"
                   />
                   <button
                     type="submit"
                     disabled={!cmd.trim()}
                     aria-label="Run Git command"
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-sage)] text-[var(--on-accent)] disabled:opacity-40"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[var(--accent-sage)] text-[var(--on-accent)] disabled:opacity-40"
                   >
                     <CornerDownLeft className="h-3.5 w-3.5 stroke-[1.5]" />
                   </button>
@@ -1178,7 +1178,7 @@ export function GitWorkspace({
                       {Object.keys(gitState.branches).map((b) => (
                         <span
                           key={b}
-                          className={`rounded-full px-2 py-0.5 text-[10px] ${
+                          className={`rounded-md px-2 py-0.5 text-[10px] ${
                             b === gitState.head
                               ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
                               : 'bg-[var(--bg-surface)] text-[var(--ink-primary)]'
@@ -1272,7 +1272,7 @@ export function GitWorkspace({
                                 {r.commit.refs.map((ref) => (
                                   <span
                                     key={ref}
-                                    className="rounded-full border border-[var(--accent-peach)]/50 px-2 py-0.5 text-[10px] text-[var(--accent-peach)]"
+                                    className="rounded-md border border-[var(--accent-peach)]/50 px-2 py-0.5 text-[10px] text-[var(--accent-peach)]"
                                   >
                                     {ref}
                                   </span>

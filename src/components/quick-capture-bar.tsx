@@ -95,7 +95,7 @@ export function QuickCaptureBar({
                   onModeChange(entry.type);
                   inputRef.current?.focus();
                 }}
-                className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] ${
+                className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] ${
                   isActive
                     ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
                     : 'border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]'
@@ -145,7 +145,7 @@ export function QuickCaptureBar({
           type="submit"
           disabled={!value.trim()}
           aria-label="Save item"
-          className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-4 text-xs font-medium text-[var(--on-accent)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] md:min-h-[36px]"
+          className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-md border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-4 text-xs font-medium text-[var(--on-accent)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] md:min-h-[36px]"
         >
           <span>Add</span>
           <CornerDownLeft className="h-3.5 w-3.5 stroke-[1.5]" />

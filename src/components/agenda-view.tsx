@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { ItemRow } from '@/components/item-row';
+import { Tabs } from '@/components/ui';
 import { startGoogleCalendarOAuth } from '@/lib/gcal/oauth';
 import {
   formatAgendaDayLabel,
@@ -248,6 +249,9 @@ export const AgendaView = memo(function AgendaView({
   onDelete,
 }: AgendaViewProps) {
   const [connecting, setConnecting] = useState(false);
+  const [agendaTab, setAgendaTab] = useState<'today' | 'upcoming'>('today');
+  const [overdueOpen, setOverdueOpen] = useState(false);
+  const [showAllToday, setShowAllToday] = useState(false);
   const [viewMode, setViewMode] = useState<'month' | 'week' | 'day' | 'timeline'>(
     compact ? 'timeline' : 'week'
   );
@@ -813,23 +817,32 @@ export const AgendaView = memo(function AgendaView({
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
         <div className="flex items-center gap-3">
           <Calendar className="h-4 w-4 stroke-[1.5] text-[var(--accent-sage)]" />
           <div>
             <h1 className="font-serif text-lg font-medium text-[var(--ink-primary)]">
-              Deadlines
+              {agendaTab === 'today' ? `Today · ${todayLabel}` : 'Upcoming'}
             </h1>
             <p className="font-mono text-[11px] text-[var(--ink-muted)]">
-              {todayLabel} · {todayCounts.tasks} due today ·{' '}
-              {unscheduledTasks.length} unscheduled
+              {todayCounts.tasks} due today · {unscheduledTasks.length} unscheduled
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {!compact ? (
-            <div className="flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[11px]">
+          <Tabs
+            aria-label="Today and Upcoming views"
+            value={agendaTab}
+            onChange={setAgendaTab}
+            options={[
+              { id: 'today', label: 'Today' },
+              { id: 'upcoming', label: 'Upcoming' },
+            ]}
+          />
+
+          {!compact && agendaTab === 'upcoming' ? (
+            <div className="flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[11px]">
               {(
                 [
                   { id: 'month', label: 'Month', key: 'M' },
@@ -846,7 +859,7 @@ export const AgendaView = memo(function AgendaView({
                     setViewMode(v.id);
                   }}
                   title={v.key ? `Shortcut: ${v.key}` : undefined}
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors ${
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition-colors ${
                     viewMode === v.id
                       ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
                       : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -865,7 +878,7 @@ export const AgendaView = memo(function AgendaView({
             <button
               type="button"
               onClick={() => openAddDeadline(todayKey)}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-sage)] px-3 py-1.5 font-mono text-[11px] font-medium text-[var(--on-accent)] transition-opacity hover:opacity-90"
+              className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-sage)] px-3 py-1.5 font-mono text-[11px] font-medium text-[var(--on-accent)] transition-opacity hover:opacity-90"
             >
               <Plus className="h-3.5 w-3.5 stroke-[1.75]" />
               <span>Add Deadline</span>
@@ -877,7 +890,7 @@ export const AgendaView = memo(function AgendaView({
               type="button"
               onClick={onRefreshCalendar}
               disabled={gcalLoading}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-sage)] disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-sage)] disabled:opacity-50"
             >
               <RefreshCw
                 className={`h-3 w-3 stroke-[1.5] ${gcalLoading ? 'animate-spin' : ''}`}
@@ -889,7 +902,7 @@ export const AgendaView = memo(function AgendaView({
               type="button"
               onClick={handleConnectGcal}
               disabled={connecting}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-peach)]"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-peach)]"
             >
               <CalendarPlus className="h-3 w-3 stroke-[1.5] text-[var(--accent-peach)]" />
               <span>{connecting ? 'Connecting…' : 'Google Calendar'}</span>
@@ -910,14 +923,14 @@ export const AgendaView = memo(function AgendaView({
             value={draftTitle}
             onChange={(e) => setDraftTitle(e.target.value)}
             placeholder="Add title (e.g. DSA Practice, Lab Submission)..."
-            className="h-8 min-w-[180px] flex-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
+            className="h-8 min-w-[180px] flex-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
           />
           <input
             type="date"
             value={draftDate}
             onChange={(e) => setDraftDate(e.target.value)}
             aria-label="Date"
-            className="h-8 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
+            className="h-8 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
           />
           <div className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--ink-muted)]">
             <span>From</span>
@@ -926,7 +939,7 @@ export const AgendaView = memo(function AgendaView({
               value={draftStartTime}
               onChange={(e) => setDraftStartTime(e.target.value)}
               aria-label="Starting from"
-              className="h-8 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
+              className="h-8 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
             />
             <span>Till</span>
             <input
@@ -934,11 +947,11 @@ export const AgendaView = memo(function AgendaView({
               value={draftEndTime}
               onChange={(e) => setDraftEndTime(e.target.value)}
               aria-label="Till when"
-              className="h-8 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
+              className="h-8 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
             />
           </div>
           {gcalConnected ? (
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 font-mono text-[11px] text-[var(--ink-primary)]">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 font-mono text-[11px] text-[var(--ink-primary)]">
               <input
                 type="checkbox"
                 checked={draftSyncGcal}
@@ -951,7 +964,7 @@ export const AgendaView = memo(function AgendaView({
           <button
             type="submit"
             disabled={!draftTitle.trim()}
-            className="inline-flex h-8 items-center gap-1 rounded-full bg-[var(--accent-sage)] px-3.5 font-mono text-[11px] font-medium text-[var(--on-accent)] disabled:opacity-40"
+            className="inline-flex h-8 items-center gap-1 rounded-md bg-[var(--accent-sage)] px-3.5 font-mono text-[11px] font-medium text-[var(--on-accent)] disabled:opacity-40"
           >
             <Check className="h-3.5 w-3.5 stroke-[1.75]" />
             <span>{editingItemId ? 'Update' : 'Save'}</span>
@@ -966,7 +979,7 @@ export const AgendaView = memo(function AgendaView({
                 setEditingItemId(null);
               }}
               aria-label="Delete deadline"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--accent-terracotta)]/50 text-[var(--accent-terracotta)] hover:bg-[var(--accent-terracotta)]/15"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--accent-terracotta)]/50 text-[var(--accent-terracotta)] hover:bg-[var(--accent-terracotta)]/15"
             >
               <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
             </button>
@@ -978,13 +991,174 @@ export const AgendaView = memo(function AgendaView({
               setEditingItemId(null);
             }}
             aria-label="Cancel deadline"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
           >
             <X className="h-3.5 w-3.5 stroke-[1.5]" />
           </button>
         </form>
       ) : null}
 
+      {agendaTab === 'today' ? (
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+          {(() => {
+            const { startMs, endMs } = getLocalDayBounds();
+            const overdueItems = items
+              .filter(
+                (it) =>
+                  (it.type === 'task' || it.type === 'shopping') &&
+                  !it.is_completed &&
+                  it.due_at &&
+                  Date.parse(it.due_at) < startMs
+              )
+              .sort((a, b) => Date.parse(a.due_at!) - Date.parse(b.due_at!));
+
+            const dueTodayItems = items
+              .filter((it) => {
+                if (it.type !== 'task' && it.type !== 'shopping') return false;
+                if (it.is_completed) return false;
+                if (!it.due_at) return false;
+                const ms = Date.parse(it.due_at);
+                return ms >= startMs && ms <= endMs;
+              })
+              .sort((a, b) => Date.parse(a.due_at!) - Date.parse(b.due_at!));
+
+            const todayCalEvents = calendarEvents
+              .filter((ev) => {
+                if (ev.is_all_day) {
+                  return ev.start_at <= todayKey && todayKey < ev.end_at;
+                }
+                const s = Date.parse(ev.start_at);
+                const e = Date.parse(ev.end_at);
+                return !Number.isNaN(s) && s <= endMs && (Number.isNaN(e) ? s : e) >= startMs;
+              })
+              .sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at));
+
+            const visibleDueToday = showAllToday
+              ? dueTodayItems
+              : dueTodayItems.slice(0, 7);
+
+            return (
+              <>
+                {overdueItems.length > 0 ? (
+                  <section className="rounded-lg border border-[var(--accent-terracotta)]/40 bg-[var(--bg-surface)] p-3">
+                    <button
+                      type="button"
+                      onClick={() => setOverdueOpen((prev) => !prev)}
+                      className="flex w-full items-center justify-between text-left"
+                    >
+                      <span className="font-mono text-xs font-medium text-[var(--accent-terracotta)]">
+                        Overdue ({overdueItems.length})
+                      </span>
+                      <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                        {overdueOpen ? 'Hide' : 'Show'}
+                      </span>
+                    </button>
+                    {overdueOpen ? (
+                      <div className="mt-2 space-y-1.5">
+                        {overdueItems.map((it) => (
+                          <ItemRow
+                            key={it.id}
+                            item={it}
+                            onToggleComplete={onToggleComplete}
+                            onUpdate={onUpdate}
+                            onDelete={onDelete}
+                          />
+                        ))}
+                      </div>
+                    ) : null}
+                  </section>
+                ) : null}
+
+                <section className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+                  <div className="mb-2.5 flex items-center justify-between">
+                    <h2 className="font-mono text-xs uppercase tracking-wider text-[var(--ink-muted)]">
+                      Due today ({dueTodayItems.length})
+                    </h2>
+                    {dueTodayItems.length > 7 ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllToday((prev) => !prev)}
+                        className="font-mono text-[11px] text-[var(--accent-sage)] hover:underline"
+                      >
+                        {showAllToday ? 'Show less' : `Show all (${dueTodayItems.length})`}
+                      </button>
+                    ) : null}
+                  </div>
+                  {visibleDueToday.length === 0 ? (
+                    <p className="py-3 text-xs text-[var(--ink-muted)]">
+                      Nothing due today. Press <kbd className="font-mono">N</kbd> to capture or add a deadline.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {visibleDueToday.map((it) => (
+                        <ItemRow
+                          key={it.id}
+                          item={it}
+                          onToggleComplete={onToggleComplete}
+                          onUpdate={onUpdate}
+                          onDelete={onDelete}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+                  <div className="mb-2.5 flex items-center justify-between">
+                    <h2 className="font-mono text-xs uppercase tracking-wider text-[var(--ink-muted)]">
+                      Calendar ({todayCalEvents.length})
+                    </h2>
+                    {!gcalConnected ? (
+                      <button
+                        type="button"
+                        onClick={handleConnectGcal}
+                        disabled={connecting}
+                        className="font-mono text-[11px] text-[var(--accent-sage)] hover:underline disabled:opacity-50"
+                      >
+                        {connecting ? 'Connecting...' : 'Connect Google Calendar'}
+                      </button>
+                    ) : null}
+                  </div>
+                  {todayCalEvents.length === 0 ? (
+                    <p className="py-3 text-xs text-[var(--ink-muted)]">
+                      No calendar events today.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {todayCalEvents.map((ev) => (
+                        <div
+                          key={ev.id}
+                          className="flex items-center justify-between gap-3 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs"
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <span className="shrink-0 font-mono text-[11px] text-[var(--accent-sage)]">
+                              {ev.is_all_day ? 'All day' : formatClockTime(ev.start_at)}
+                            </span>
+                            <span className="truncate font-medium text-[var(--ink-primary)]">
+                              {ev.title}
+                            </span>
+                          </div>
+                          {ev.html_link ? (
+                            <a
+                              href={ev.html_link}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="shrink-0 font-mono text-[10px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                            >
+                              Open
+                            </a>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </>
+            );
+          })()}
+        </div>
+      ) : (
+      <>
       {/* Drag-Out Dropzones (Unschedule or Delete) visible while HTML5 dragging */}
       {dragItemId ? (
         <div className="pos-flow-in grid grid-cols-2 gap-2">
@@ -1056,14 +1230,14 @@ export const AgendaView = memo(function AgendaView({
                     )
                   }
                   aria-label="Previous period"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                 >
                   <ChevronLeft className="h-3.5 w-3.5 stroke-[1.5]" />
                 </button>
                 <button
                   type="button"
                   onClick={() => setFocusDate(new Date())}
-                  className="rounded-full border border-[var(--border-hairline)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)]"
+                  className="rounded-md border border-[var(--border-hairline)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)]"
                 >
                   Today
                 </button>
@@ -1087,7 +1261,7 @@ export const AgendaView = memo(function AgendaView({
                     )
                   }
                   aria-label="Next period"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                 >
                   <ChevronRight className="h-3.5 w-3.5 stroke-[1.5]" />
                 </button>
@@ -1157,7 +1331,7 @@ export const AgendaView = memo(function AgendaView({
                       >
                         <div className="flex items-center justify-between">
                           <span
-                            className={`inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 font-mono text-[10px] ${
+                            className={`inline-flex h-5 min-w-[20px] items-center justify-center rounded-md px-1 font-mono text-[10px] ${
                               isToday
                                 ? 'bg-[var(--accent-sage)] font-semibold text-[var(--on-accent)]'
                                 : 'text-[var(--ink-muted)]'
@@ -1625,7 +1799,7 @@ export const AgendaView = memo(function AgendaView({
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="rounded-full bg-[var(--accent-sage)]/15 px-1.5 py-0.5 font-mono text-[10px] text-[var(--accent-sage)]">
+                            <span className="rounded-md bg-[var(--accent-sage)]/15 px-1.5 py-0.5 font-mono text-[10px] text-[var(--accent-sage)]">
                               GCal
                             </span>
                             <span className="truncate text-sm font-medium text-[var(--ink-primary)]">
@@ -1736,6 +1910,8 @@ export const AgendaView = memo(function AgendaView({
             )}
           </section>
         </div>
+      )}
+      </>
       )}
     </div>
   );

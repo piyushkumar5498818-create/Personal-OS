@@ -118,7 +118,7 @@ export function FeedbackModal({
             type="button"
             onClick={onClose}
             aria-label="Close feedback modal"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
           >
             <X className="h-3.5 w-3.5 stroke-[1.5]" />
           </button>
@@ -198,7 +198,7 @@ export function FeedbackModal({
             <button
               type="button"
               onClick={handleCopyReport}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 font-mono text-[11px] text-[var(--ink-primary)] hover:border-[var(--accent-peach)]"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 font-mono text-[11px] text-[var(--ink-primary)] hover:border-[var(--accent-peach)]"
             >
               {copied ? (
                 <Check className="h-3.5 w-3.5 text-[var(--accent-sage)]" />
@@ -211,7 +211,7 @@ export function FeedbackModal({
             <button
               type="submit"
               disabled={submitting || !message.trim()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--accent-sage)] px-4 font-mono text-[11px] font-medium text-[var(--on-accent)] hover:opacity-90 disabled:opacity-40"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent-sage)] px-4 font-mono text-[11px] font-medium text-[var(--on-accent)] hover:opacity-90 disabled:opacity-40"
             >
               <span>{submitting ? 'Sending...' : 'Submit Feedback'}</span>
             </button>

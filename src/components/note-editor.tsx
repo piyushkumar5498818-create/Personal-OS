@@ -362,7 +362,7 @@ export function NoteEditor({
             </button>
           ) : null}
 
-          <div className="flex items-center gap-1.5 rounded-full bg-[var(--bg-canvas)]/75 px-2.5 py-1 transition-colors hover:bg-[var(--bg-canvas)]">
+          <div className="flex items-center gap-1.5 rounded-md bg-[var(--bg-canvas)]/75 px-2.5 py-1 transition-colors hover:bg-[var(--bg-canvas)]">
             <FolderIcon className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--accent-peach)]" />
             <CustomSelect
               ariaLabel="Note folder"
@@ -392,7 +392,7 @@ export function NoteEditor({
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="flex items-center rounded-full bg-[var(--bg-canvas)]/75 px-1 py-0.5 transition-colors hover:bg-[var(--bg-canvas)]">
+          <div className="flex items-center rounded-md bg-[var(--bg-canvas)]/75 px-1 py-0.5 transition-colors hover:bg-[var(--bg-canvas)]">
             <CustomSelect
               ariaLabel="Code block language"
               value={codeLang}
@@ -411,7 +411,7 @@ export function NoteEditor({
             <button
               type="button"
               onClick={insertCodeBlock}
-              className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:text-[var(--accent-sage)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2.5 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:text-[var(--accent-sage)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
             >
               <Code2 className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-peach)]" />
               <span>Code</span>
@@ -423,14 +423,14 @@ export function NoteEditor({
               type="button"
               onClick={onToggleTerminal}
               title="Toggle Terminal"
-              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--bg-canvas)]/75 px-3 font-mono text-[11px] text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--bg-canvas)]/75 px-3 font-mono text-[11px] text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]"
             >
               <Terminal className="h-3.5 w-3.5 stroke-[1.5]" />
               <span className="hidden sm:inline">Terminal</span>
             </button>
           ) : null}
 
-          <div className="flex items-center rounded-full bg-[var(--bg-canvas)]/80 p-0.5 border border-[var(--border-hairline)]/60">
+          <div className="flex items-center rounded-md bg-[var(--bg-canvas)]/80 p-0.5 border border-[var(--border-hairline)]/60">
             {(
               [
                 { mode: 'edit' as EditorPaneMode, label: 'Edit', icon: Pencil },
@@ -453,7 +453,7 @@ export function NoteEditor({
                   key={tab.mode}
                   type="button"
                   onClick={() => setPaneMode(tab.mode)}
-                  className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 font-mono text-[11px] transition-all duration-200 ${
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 font-mono text-[11px] transition-all duration-200 ${
                     tab.mode === 'split' ? 'hidden lg:inline-flex' : ''
                   } ${
                     active
@@ -474,7 +474,7 @@ export function NoteEditor({
               onClick={saveManualDraft}
               disabled={!isDirty}
               title="Save note (Cmd+S)"
-              className={`inline-flex h-8 items-center gap-1 rounded-full border px-3 font-mono text-[11px] transition-colors ${
+              className={`inline-flex h-8 items-center gap-1 rounded-md border px-3 font-mono text-[11px] transition-colors ${
                 isDirty
                   ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
                   : 'border-transparent text-[var(--ink-muted)] opacity-60'
@@ -494,7 +494,7 @@ export function NoteEditor({
             }}
             title="Note Version History"
             aria-label="Note Version History"
-            className={`inline-flex h-8 items-center gap-1 rounded-full px-2.5 font-mono text-[11px] transition-colors ${
+            className={`inline-flex h-8 items-center gap-1 rounded-md px-2.5 font-mono text-[11px] transition-colors ${
               historyOpen
                 ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
                 : 'bg-[var(--bg-canvas)]/75 text-[var(--ink-muted)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]'
@@ -508,7 +508,7 @@ export function NoteEditor({
             type="button"
             onClick={() => onDelete(note)}
             aria-label="Delete note"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--accent-terracotta)]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--accent-terracotta)]"
           >
             <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
           </button>
@@ -793,7 +793,7 @@ export function NoteEditor({
                         setManualDraft(null);
                         setHistoryOpen(false);
                       }}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--accent-sage)] px-2 py-0.5 text-[10px] text-[var(--accent-sage)] hover:bg-[var(--accent-sage)] hover:text-[var(--on-accent)]"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--accent-sage)] px-2 py-0.5 text-[10px] text-[var(--accent-sage)] hover:bg-[var(--accent-sage)] hover:text-[var(--on-accent)]"
                     >
                       <RotateCcw className="h-2.5 w-2.5 stroke-[1.5]" />
                       <span>Restore</span>

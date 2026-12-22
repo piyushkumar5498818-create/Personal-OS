@@ -4,10 +4,9 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import {
   THEME_MAP,
   THEME_OPTIONS,
-  type ThemeMode,
 } from '@/lib/settings/themes';
 
-export { THEME_OPTIONS, type ThemeMode };
+export type ThemeMode = (typeof THEME_OPTIONS)[number]['id'] | 'system';
 
 export type DensityMode = 'compact' | 'comfortable' | 'spacious';
 
@@ -62,18 +61,20 @@ export interface WorkspaceSettings {
   shortcuts: ShortcutMap;
 }
 
+export { THEME_OPTIONS };
+
 export const DEFAULT_SETTINGS: WorkspaceSettings = {
   theme: 'evening',
-  density: 'spacious',
+  density: 'comfortable',
   showTopBar: true,
-  showLeftRail: false,
+  showLeftRail: true,
   showRightRail: false,
   showNavigator: true,
   paneOrder: ['left', 'center', 'right'],
   navigatorSide: 'left',
-  autoHideRails: true,
+  autoHideRails: false,
   hoverRevealDelayMs: 280,
-  leftRailWidth: 240,
+  leftRailWidth: 220,
   rightRailWidth: 360,
   explorerWidth: 270,
   navigatorSplitHeight: 240,
@@ -99,7 +100,10 @@ function clamp(val: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, val));
 }
 
-const VALID_THEMES = new Set<ThemeMode>(THEME_OPTIONS.map((t) => t.id));
+const VALID_THEMES = new Set<ThemeMode>([
+  'system',
+  ...THEME_OPTIONS.map((t) => t.id),
+]);
 
 function normalizeSettings(raw: Partial<WorkspaceSettings>): WorkspaceSettings {
   const theme: ThemeMode =
@@ -279,15 +283,26 @@ interface ThemeTransitionOrigin {
   clientY?: number;
 }
 
+function resolveEffectiveTheme(theme: ThemeMode): string {
+  if (theme !== 'system') return theme;
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches
+      ? 'evening'
+      : 'paper';
+  }
+  return 'evening';
+}
+
 function applyThemeToDom(theme: ThemeMode) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  if (theme === 'evening') {
+  const effective = resolveEffectiveTheme(theme);
+  if (effective === 'evening') {
     delete root.dataset.theme;
   } else {
-    root.dataset.theme = theme;
+    root.dataset.theme = effective;
   }
-  const def = THEME_MAP[theme] ?? THEME_MAP.evening;
+  const def = THEME_MAP[effective] ?? THEME_MAP.evening;
   if (def) {
     root.style.setProperty('--bg-canvas', def.vars.bgCanvas);
     root.style.setProperty('--bg-surface', def.vars.bgSurface);
@@ -389,6 +404,13 @@ export function useWorkspaceSettings() {
       root.dataset.textScale = 'large';
     } else {
       delete root.dataset.textScale;
+    }
+
+    if (settings.theme === 'system' && window.matchMedia) {
+      const mql = window.matchMedia('(prefers-color-scheme: dark)');
+      const onChange = () => applyThemeToDom('system');
+      mql.addEventListener('change', onChange);
+      return () => mql.removeEventListener('change', onChange);
     }
   }, [
     settings.theme,

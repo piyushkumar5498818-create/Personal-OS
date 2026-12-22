@@ -154,14 +154,14 @@ export function AuthModal({ open = true, onClose }: AuthModalProps) {
         </div>
 
         <div className="space-y-4 p-4">
-          <div className="flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 font-mono text-[11px]">
+          <div className="flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 font-mono text-[11px]">
             <button
               type="button"
               onClick={() => {
                 setAuthTab('password');
                 setErrorMessage(null);
               }}
-              className={`flex-1 rounded-full px-3 py-1 transition-colors ${
+              className={`flex-1 rounded-md px-3 py-1 transition-colors ${
                 authTab === 'password'
                   ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -175,7 +175,7 @@ export function AuthModal({ open = true, onClose }: AuthModalProps) {
                 setAuthTab('magic');
                 setErrorMessage(null);
               }}
-              className={`flex-1 rounded-full px-3 py-1 transition-colors ${
+              className={`flex-1 rounded-md px-3 py-1 transition-colors ${
                 authTab === 'magic'
                   ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'

@@ -274,7 +274,7 @@ export const CopilotPanel = memo(function CopilotPanel({
               }}
               title="Clear chat"
               aria-label="Clear Gemini AI chat"
-              className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--ink-muted)] transition-colors hover:text-[var(--ink-primary)]"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] transition-colors hover:text-[var(--ink-primary)]"
             >
               <Trash2 className="h-3 w-3 stroke-[1.5]" />
             </button>
@@ -283,7 +283,7 @@ export const CopilotPanel = memo(function CopilotPanel({
 
         <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
           {activeNote ? (
-            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[var(--ink-primary)]">
+            <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[var(--ink-primary)]">
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-sage)]" />
               <span className="truncate">{activeNote.title || 'Untitled'}</span>
               <span className="shrink-0 text-[var(--ink-muted)]">
@@ -298,7 +298,7 @@ export const CopilotPanel = memo(function CopilotPanel({
           {stats.languages.slice(0, 2).map((l) => (
             <span
               key={l.key}
-              className="rounded-full bg-[var(--bg-surface)] px-2 py-0.5 text-[var(--ink-muted)]"
+              className="rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[var(--ink-muted)]"
             >
               {l.label} {l.count}
             </span>
@@ -314,7 +314,7 @@ export const CopilotPanel = memo(function CopilotPanel({
             type="button"
             disabled={loading}
             onClick={() => void sendPrompt(q.prompt)}
-            className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)]/70 px-2.5 py-1 font-mono text-[10px] text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-gold)] hover:text-[var(--accent-gold)] disabled:opacity-50"
+            className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)]/70 px-2.5 py-1 font-mono text-[10px] text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-gold)] hover:text-[var(--accent-gold)] disabled:opacity-50"
           >
             {q.label}
           </button>
@@ -403,13 +403,13 @@ export const CopilotPanel = memo(function CopilotPanel({
           onChange={(e) => setInput(e.target.value)}
           placeholder="Ask Gemini AI or request an edit..."
           aria-label="Ask Gemini AI"
-          className="h-8 min-w-0 flex-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-gold)] focus:outline-none"
+          className="h-8 min-w-0 flex-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-gold)] focus:outline-none"
         />
         <button
           type="submit"
           disabled={loading || !input.trim()}
           aria-label="Send to Gemini AI"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)] transition-opacity hover:opacity-90 disabled:opacity-40"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)] transition-opacity hover:opacity-90 disabled:opacity-40"
         >
           <CornerDownLeft className="h-3.5 w-3.5 stroke-[1.5]" />
         </button>

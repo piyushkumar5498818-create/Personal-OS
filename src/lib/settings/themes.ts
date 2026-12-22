@@ -91,8 +91,8 @@ function lightTheme(
 }
 
 export const THEME_OPTIONS: ReadonlyArray<ThemeDefinition> = [
-  darkTheme('evening', 'Evening', 'Warm charcoal + sage', '#1B1815', '#24201C', '#F2EFE9', '#9E978E', '#332E29', '#5C6E4E', '#E8A87C', '#D8B26E', '#D16A52', '#F6F2E9'),
-  lightTheme('paper', 'Paper', 'Warm notebook light', '#F6F2E9', '#EDE7DA', '#1B1815', '#6E665C', '#D9D0C1', '#5C6E4E', '#B36B3F'),
+  darkTheme('evening', 'Evening', 'Warm charcoal + sage', '#1B1815', '#24201C', '#F2EFE9', '#ABA399', '#38322C', '#566947', '#E8A87C', '#E0B45C', '#E07A5F', '#F6F2E9'),
+  lightTheme('paper', 'Paper', 'Warm notebook light', '#F6F2E9', '#EFEAE0', '#1B1815', '#5F584F', '#D6CFC0', '#465839', '#9E522B', '#94620E', '#B84227', '#F6F2E9'),
   darkTheme('aura', 'Aura', 'VS Code twilight mint', '#15141B', '#1D1B26', '#EDECEE', '#9B95B0', '#2D2A3A', '#52D6A4', '#FFCA85'),
   darkTheme('jellyfish', 'Jellyfish', 'VS Code deep seafoam', '#131820', '#1A212C', '#E6EEF5', '#8DA0B5', '#293342', '#48C9B0', '#F2A679'),
   darkTheme('dracula', 'Dracula', 'Classic high-contrast dark', '#1E1F29', '#282A36', '#F8F8F2', '#9EA4C0', '#383B4D', '#50FA7B', '#FF79C6'),

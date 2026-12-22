@@ -257,7 +257,7 @@ export const FolderTree = memo(function FolderTree({
                 onClick={() => importInputRef.current?.click()}
                 title="Import folder hierarchy and files from Finder / Explorer"
                 aria-label="Import folder"
-                className="inline-flex h-7 items-center gap-1 rounded-full border border-transparent px-2.5 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)] disabled:opacity-50"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-transparent px-2.5 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)] disabled:opacity-50"
               >
                 <FolderInput className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--accent-peach)]" />
                 {!compact ? (
@@ -274,7 +274,7 @@ export const FolderTree = memo(function FolderTree({
             }}
             title="New folder here"
             aria-label="New folder"
-            className="inline-flex h-7 items-center gap-1 rounded-full border border-transparent px-2.5 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)]"
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-transparent px-2.5 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)]"
           >
             <FolderPlus className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--accent-peach)]" />
             {!compact ? <span>Folder</span> : null}
@@ -284,7 +284,7 @@ export const FolderTree = memo(function FolderTree({
             onClick={() => onCreateItemInFolder(activeTargetFolderId)}
             title={`New ${itemNoun} here`}
             aria-label={`New ${itemNoun}`}
-            className="inline-flex h-7 items-center gap-1 rounded-full border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-2.5 font-mono text-[11px] text-[var(--on-accent)] transition-opacity hover:opacity-90"
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-2.5 font-mono text-[11px] text-[var(--on-accent)] transition-opacity hover:opacity-90"
           >
             <FilePlus className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
             {!compact ? <span>{itemNoun}</span> : null}
@@ -295,7 +295,7 @@ export const FolderTree = memo(function FolderTree({
               onClick={onHideNavigator}
               title="Hide Navigator"
               aria-label="Hide Navigator"
-              className="hidden h-7 w-7 items-center justify-center rounded-full border border-transparent text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)] md:inline-flex"
+              className="hidden h-7 w-7 items-center justify-center rounded-md border border-transparent text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)] md:inline-flex"
             >
               <X className="h-3.5 w-3.5 stroke-[1.5]" />
             </button>
@@ -311,7 +311,7 @@ export const FolderTree = memo(function FolderTree({
             onClick={handleStepUp}
             title="Go up one folder"
             aria-label="Go up one folder"
-            className="mr-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+            className="mr-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
           >
             <ArrowLeft className="h-3 w-3 stroke-[1.5]" />
           </button>
@@ -354,7 +354,7 @@ export const FolderTree = memo(function FolderTree({
             <button
               type="button"
               onClick={() => onSelectFolder('all')}
-              className="flex items-center justify-between rounded-full border border-[var(--accent-peach)]/60 bg-[color-mix(in_srgb,var(--accent-peach)_12%,transparent)] px-3 py-1.5 font-mono text-[11px] text-[var(--accent-peach)]"
+              className="flex items-center justify-between rounded-md border border-[var(--accent-peach)]/60 bg-[color-mix(in_srgb,var(--accent-peach)_12%,transparent)] px-3 py-1.5 font-mono text-[11px] text-[var(--accent-peach)]"
             >
               <span className="flex items-center gap-1.5 truncate">
                 <Layers className="h-3 w-3 shrink-0 stroke-[1.5]" />
@@ -365,7 +365,7 @@ export const FolderTree = memo(function FolderTree({
             <button
               type="button"
               onClick={() => onSelectFolder('root')}
-              className="flex items-center justify-between rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 font-mono text-[11px] text-[var(--ink-primary)] hover:border-[var(--accent-peach)]/60"
+              className="flex items-center justify-between rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 font-mono text-[11px] text-[var(--ink-primary)] hover:border-[var(--accent-peach)]/60"
             >
               <span className="flex items-center gap-1.5 truncate">
                 <HardDrive className="h-3 w-3 shrink-0 stroke-[1.5]" />

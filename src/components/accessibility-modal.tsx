@@ -48,6 +48,7 @@ export function AccessibilityModal({
   onClose,
 }: AccessibilityModalProps) {
   const [themeQuery, setThemeQuery] = useState('');
+  const [advancedThemesOpen, setAdvancedThemesOpen] = useState(false);
   const { mounted, closing } = useAnimatedPresence(open, 300);
   const backupInputRef = useRef<HTMLInputElement>(null);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
@@ -93,21 +94,67 @@ export function AccessibilityModal({
         </div>
 
         <div className="space-y-6 p-5">
-          {/* 52 VS Code & Editorial Themes */}
+          {/* Curated Themes (Evening, Paper, System) + Advanced 52-theme disclosure */}
           <section className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
                 <Palette className="h-3.5 w-3.5 stroke-[1.5]" />
-                <span>Color Theme ({THEME_OPTIONS.length} themes)</span>
+                <span>Color Theme</span>
               </div>
+              <button
+                type="button"
+                onClick={() => setAdvancedThemesOpen((prev) => !prev)}
+                className="rounded-[var(--radius-sm)] border border-[var(--border)] px-2 py-1 font-mono text-[11px] text-[var(--text-muted)] hover:text-[var(--text)]"
+              >
+                {advancedThemesOpen ? 'Hide Advanced' : `Advanced (${THEME_OPTIONS.length})`}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: 'evening', label: 'Evening', desc: 'Dark default' },
+                  { id: 'paper', label: 'Paper', desc: 'Light paper' },
+                  { id: 'system', label: 'System', desc: 'Match OS' },
+                ] as const
+              ).map((preset) => {
+                const active = settings.theme === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={(e) =>
+                      onUpdate(
+                        { theme: preset.id },
+                        { clientX: e.clientX, clientY: e.clientY }
+                      )
+                    }
+                    className={`rounded-[var(--radius-sm)] border p-2.5 text-left transition-colors ${
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--bg-surface)]'
+                        : 'border-[var(--border)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-surface)]'
+                    }`}
+                  >
+                    <p className="text-xs font-semibold text-[var(--text)]">
+                      {preset.label}
+                    </p>
+                    <p className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                      {preset.desc}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {advancedThemesOpen ? (
+            <div className="space-y-2 pt-1">
               <input
                 type="text"
                 value={themeQuery}
                 onChange={(e) => setThemeQuery(e.target.value)}
                 placeholder="Filter themes..."
-                className="h-7 w-40 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 font-mono text-[11px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
+                className="h-7 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 font-mono text-[11px] text-[var(--text)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
               />
-            </div>
             <div className="grid max-h-56 grid-cols-2 gap-2 overflow-y-auto pr-1">
               {THEME_OPTIONS.filter((opt) => {
                 const q = themeQuery.trim().toLowerCase();
@@ -150,7 +197,7 @@ export function AccessibilityModal({
                         <span
                           key={`${opt.id}-${i}`}
                           style={{ backgroundColor: hex }}
-                          className="h-3.5 w-3.5 border border-[var(--border-hairline)]"
+                          className="h-3.5 w-3.5 rounded-[2px] border border-[var(--border)]"
                         />
                       ))}
                     </div>
@@ -158,6 +205,8 @@ export function AccessibilityModal({
                 );
               })}
             </div>
+            </div>
+            ) : null}
           </section>
 
           {/* Spacing / Density */}
@@ -497,7 +546,7 @@ export function AccessibilityModal({
                       onExportBackup();
                       setBackupMessage('Downloaded workspace backup JSON.');
                     }}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-3.5 font-mono text-[11px] font-medium text-[var(--on-accent)] hover:opacity-90"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-3.5 font-mono text-[11px] font-medium text-[var(--on-accent)] hover:opacity-90"
                   >
                     <Download className="h-3.5 w-3.5 stroke-[1.5]" />
                     <span>Export Backup (.json)</span>
@@ -531,7 +580,7 @@ export function AccessibilityModal({
                     <button
                       type="button"
                       onClick={() => backupInputRef.current?.click()}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 font-mono text-[11px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)]"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 font-mono text-[11px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)]"
                     >
                       <Upload className="h-3.5 w-3.5 stroke-[1.5]" />
                       <span>Restore Backup</span>

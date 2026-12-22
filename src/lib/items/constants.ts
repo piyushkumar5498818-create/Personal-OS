@@ -46,17 +46,30 @@ export const ITEM_TYPE_META: Record<ItemType, TypeMeta> = {
   shopping: ITEM_TYPE_LIST[3],
 };
 
-export const NAV_SECTIONS: ReadonlyArray<{
+export const PRIMARY_NAV_SECTIONS: ReadonlyArray<{
   section: NavSection;
   label: string;
   shortcut?: string;
 }> = [
-  { section: 'quick', label: 'Notes', shortcut: '1' },
-  { section: 'agenda', label: 'Deadlines', shortcut: '2' },
-  { section: 'notes', label: 'Codebases', shortcut: '3' },
+  { section: 'quick', label: 'Capture', shortcut: '1' },
+  { section: 'agenda', label: 'Today', shortcut: '2' },
+  { section: 'notes', label: 'Notes', shortcut: '3' },
+];
+
+export const SECONDARY_NAV_SECTIONS: ReadonlyArray<{
+  section: NavSection;
+  label: string;
+  shortcut?: string;
+}> = [
   { section: 'git', label: 'Git Sandbox', shortcut: 'G' },
   { section: 'git-inspector', label: 'Git Inspector', shortcut: 'I' },
 ];
+
+export const NAV_SECTIONS: ReadonlyArray<{
+  section: NavSection;
+  label: string;
+  shortcut?: string;
+}> = [...PRIMARY_NAV_SECTIONS, ...SECONDARY_NAV_SECTIONS];
 
 export function defaultCaptureModeForSection(section: NavSection): ItemType {
   switch (section) {

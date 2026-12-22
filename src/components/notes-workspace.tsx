@@ -17,10 +17,13 @@ import type { HtmlPreviewPayload } from '@/components/code-block-renderer';
 import { FolderTree } from '@/components/folder-tree';
 import { NoteEditor } from '@/components/note-editor';
 import { ResizeHandle } from '@/components/resize-handle';
-import {
-  TerminalPanel,
-  type TerminalOutputPayload,
-} from '@/components/terminal-panel';
+import dynamic from 'next/dynamic';
+import type { TerminalOutputPayload } from '@/components/terminal-panel';
+
+const TerminalPanel = dynamic(
+  () => import('@/components/terminal-panel').then((m) => m.TerminalPanel),
+  { ssr: false }
+);
 import { formatTimestamp } from '@/lib/items/constants';
 import { buildFolderPath, type FolderSelection } from '@/lib/items/folders';
 import { useAnimatedPresence } from '@/lib/ui/use-animated-presence';

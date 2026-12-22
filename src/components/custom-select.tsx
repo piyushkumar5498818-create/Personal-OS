@@ -96,7 +96,7 @@ export function CustomSelect({
         aria-expanded={open}
         aria-haspopup="listbox"
         onClick={toggleOpen}
-        className={`inline-flex items-center justify-between gap-1.5 rounded-full bg-transparent font-mono text-[11px] text-[var(--ink-primary)] transition-colors focus:outline-none ${className}`}
+        className={`inline-flex items-center justify-between gap-1.5 rounded-md bg-transparent font-mono text-[11px] text-[var(--ink-primary)] transition-colors focus:outline-none ${className}`}
       >
         <span className="truncate">{selected?.label ?? value}</span>
         <ChevronDown

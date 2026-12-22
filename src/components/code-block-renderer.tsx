@@ -233,7 +233,7 @@ function VerbatimCodeBlock({
             {language || 'code'}
           </span>
           {breakpoints.length > 0 ? (
-            <span className="rounded-full bg-[var(--accent-terracotta)]/15 px-2 py-0.5 font-mono text-[10px] text-[var(--accent-terracotta)]">
+            <span className="rounded-md bg-[var(--accent-terracotta)]/15 px-2 py-0.5 font-mono text-[10px] text-[var(--accent-terracotta)]">
               BP: {breakpoints.join(', ')}
             </span>
           ) : null}
@@ -248,7 +248,7 @@ function VerbatimCodeBlock({
               boxShadow:
                 '0 0 14px color-mix(in srgb, var(--accent-peach) 55%, transparent)',
             }}
-            className="inline-flex h-6 items-center gap-1 rounded-full border border-[var(--accent-peach)] bg-[var(--accent-peach)] px-2.5 font-mono text-[11px] font-medium text-[#1B1815] transition-all hover:brightness-110 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-peach)]"
+            className="inline-flex h-6 items-center gap-1 rounded-md border border-[var(--accent-peach)] bg-[var(--accent-peach)] px-2.5 font-mono text-[11px] font-medium text-[#1B1815] transition-all hover:brightness-110 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-peach)]"
           >
             {running ? (
               <RefreshCw className="h-3 w-3 animate-spin stroke-[1.5]" />

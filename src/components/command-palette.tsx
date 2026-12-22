@@ -280,14 +280,14 @@ export function CommandPalette({
             placeholder="Type a command or search items..."
             className="w-full bg-transparent text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
           />
-          <div className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 font-mono text-[10px]">
+          <div className="flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 font-mono text-[10px]">
             <button
               type="button"
               onClick={() => {
                 setPaletteTab('commands');
                 setListeningKey(null);
               }}
-              className={`rounded-full px-2 py-0.5 transition-colors ${
+              className={`rounded-md px-2 py-0.5 transition-colors ${
                 paletteTab === 'commands'
                   ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -298,7 +298,7 @@ export function CommandPalette({
             <button
               type="button"
               onClick={() => setPaletteTab('shortcuts')}
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 transition-colors ${
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors ${
                 paletteTab === 'shortcuts'
                   ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -312,7 +312,7 @@ export function CommandPalette({
             type="button"
             onClick={onClose}
             aria-label="Close command palette"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
           >
             <X className="h-3.5 w-3.5 stroke-[1.5]" />
           </button>
@@ -328,7 +328,7 @@ export function CommandPalette({
                   setListeningKey(null);
                   onUpdateShortcuts?.(DEFAULT_SHORTCUTS);
                 }}
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] px-2.5 py-0.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-peach)] hover:text-[var(--accent-peach)]"
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2.5 py-0.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-peach)] hover:text-[var(--accent-peach)]"
               >
                 <RotateCcw className="h-3 w-3 stroke-[1.5]" />
                 <span>Reset Defaults</span>
@@ -358,7 +358,7 @@ export function CommandPalette({
                     <button
                       type="button"
                       onClick={() => setListeningKey(isListening ? null : row.id)}
-                      className={`rounded-full border px-3 py-1 font-mono text-[11px] transition-colors ${
+                      className={`rounded-md border px-3 py-1 font-mono text-[11px] transition-colors ${
                         isListening
                           ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)] text-[#1B1815]'
                           : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--accent-sage)] hover:border-[var(--accent-sage)]'

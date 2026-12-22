@@ -376,11 +376,11 @@ export function TerminalPanel({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          <div className="mr-1 flex items-center overflow-hidden rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5">
+          <div className="mr-1 flex items-center overflow-hidden rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5">
             <button
               type="button"
               onClick={() => setActiveTab('terminal')}
-              className={`h-6 rounded-full px-2.5 text-[10px] transition-colors ${
+              className={`h-6 rounded-md px-2.5 text-[10px] transition-colors ${
                 effectiveTab === 'terminal'
                   ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -391,7 +391,7 @@ export function TerminalPanel({
             <button
               type="button"
               onClick={() => setActiveTab('debug')}
-              className={`inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[10px] transition-colors ${
+              className={`inline-flex h-6 items-center gap-1 rounded-md px-2.5 text-[10px] transition-colors ${
                 effectiveTab === 'debug'
                   ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -403,7 +403,7 @@ export function TerminalPanel({
             <button
               type="button"
               onClick={() => setActiveTab('git')}
-              className={`inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[10px] transition-colors ${
+              className={`inline-flex h-6 items-center gap-1 rounded-md px-2.5 text-[10px] transition-colors ${
                 effectiveTab === 'git'
                   ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -596,7 +596,7 @@ export function TerminalPanel({
                 type="button"
                 onClick={() => void refreshGitStatus()}
                 disabled={gitLoading}
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)] disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)] disabled:opacity-50"
               >
                 <RefreshCw
                   className={`h-3 w-3 stroke-[1.5] ${gitLoading ? 'animate-spin' : ''}`}
@@ -765,28 +765,28 @@ export function TerminalPanel({
                     <button
                       type="button"
                       onClick={() => runGdbCommand('c')}
-                      className="rounded-full bg-[var(--accent-sage)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--on-accent)]"
+                      className="rounded-md bg-[var(--accent-sage)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--on-accent)]"
                     >
                       Continue (c)
                     </button>
                     <button
                       type="button"
                       onClick={() => runGdbCommand('n')}
-                      className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-peach)]"
+                      className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-peach)]"
                     >
                       Step Over (n)
                     </button>
                     <button
                       type="button"
                       onClick={() => runGdbCommand('bt')}
-                      className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-gold)]"
+                      className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-gold)]"
                     >
                       Backtrace (bt)
                     </button>
                     <button
                       type="button"
                       onClick={() => runGdbCommand('info locals')}
-                      className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)]"
+                      className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)]"
                     >
                       Info Locals
                     </button>

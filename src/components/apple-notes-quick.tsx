@@ -48,6 +48,75 @@ interface AppleNotesQuickProps {
     sourceFolderId?: string | null;
     targetCodebaseFolderId: string | null;
   }) => { foldersCreated: number; notesCreated: number };
+  onCaptureToTask?: (input: {
+    title: string;
+    dueAt: string | null;
+    type: 'task' | 'shopping';
+  }) => void;
+  onConvertNoteToTask?: (item: Item) => void;
+  captureInputRef?: React.RefObject<HTMLTextAreaElement | null>;
+}
+
+interface ParsedCapturePreview {
+  kind: 'note' | 'task' | 'shopping';
+  cleanTitle: string;
+  dueLabel: string | null;
+  dueAtIso: string | null;
+}
+
+function parseInlineCapture(raw: string): ParsedCapturePreview {
+  let text = raw.trim();
+  let kind: 'note' | 'task' | 'shopping' = 'note';
+
+  if (/^t:\s*/i.test(text)) {
+    kind = 'task';
+    text = text.replace(/^t:\s*/i, '');
+  } else if (/^s:\s*/i.test(text)) {
+    kind = 'shopping';
+    text = text.replace(/^s:\s*/i, '');
+  } else if (/^n:\s*/i.test(text)) {
+    kind = 'note';
+    text = text.replace(/^n:\s*/i, '');
+  }
+
+  let dueLabel: string | null = null;
+  let dueAtIso: string | null = null;
+  const now = new Date();
+  const hasTomorrow = /\btomorrow\b/i.test(text);
+  const hasToday = /\btoday\b/i.test(text);
+  const timeMatch = text.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i);
+
+  if (hasTomorrow || hasToday || (timeMatch && (timeMatch[3] || timeMatch[2]))) {
+    const target = new Date(now);
+    if (hasTomorrow) {
+      target.setDate(target.getDate() + 1);
+    }
+    let hours = 9;
+    let mins = 0;
+    if (timeMatch && (timeMatch[3] || timeMatch[2])) {
+      hours = Number.parseInt(timeMatch[1], 10);
+      mins = timeMatch[2] ? Number.parseInt(timeMatch[2], 10) : 0;
+      const meridiem = timeMatch[3]?.toLowerCase();
+      if (meridiem === 'pm' && hours < 12) hours += 12;
+      if (meridiem === 'am' && hours === 12) hours = 0;
+    }
+    if (hours >= 0 && hours <= 23 && mins >= 0 && mins <= 59) {
+      target.setHours(hours, mins, 0, 0);
+      dueAtIso = target.toISOString();
+      dueLabel = `${hasTomorrow ? 'Tomorrow' : 'Today'} ${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+      if (kind === 'note' && !/^n:\s*/i.test(raw.trim())) {
+        kind = 'task';
+      }
+      text = text
+        .replace(/\btomorrow\b/gi, '')
+        .replace(/\btoday\b/gi, '')
+        .replace(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/gi, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+    }
+  }
+
+  return { kind, cleanTitle: text, dueLabel, dueAtIso };
 }
 
 const PINNED_STORAGE_KEY = 'knowted:pinned-quick-v1';
@@ -194,7 +263,7 @@ function CleanAppleNoteBody({
                     setCopiedIdx(segIdx);
                     window.setTimeout(() => setCopiedIdx(null), 1500);
                   }}
-                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)]"
+                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)]"
                 >
                   {copiedIdx === segIdx ? (
                     <>
@@ -297,7 +366,33 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
   onCreateNotesFolder,
   onDeleteNotesFolder,
   onInsertToCodebases,
+  onCaptureToTask,
+  onConvertNoteToTask,
+  captureInputRef,
 }: AppleNotesQuickProps) {
+  const [captureDraft, setCaptureDraft] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      return window.localStorage.getItem('knowted:capture-draft-v1') ?? '';
+    } catch {
+      return '';
+    }
+  });
+
+  function updateCaptureDraft(next: string) {
+    setCaptureDraft(next);
+    if (typeof window !== 'undefined') {
+      try {
+        if (next) {
+          window.localStorage.setItem('knowted:capture-draft-v1', next);
+        } else {
+          window.localStorage.removeItem('knowted:capture-draft-v1');
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
   const [viewMode, setViewMode] = useState<'split' | 'gallery'>('split');
   const [editorMode, setEditorMode] = useState<'edit' | 'clean'>('edit');
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
@@ -579,26 +674,75 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
     );
   }
 
+  const parsedCapture = useMemo(
+    () => parseInlineCapture(captureDraft),
+    [captureDraft]
+  );
+
+  function handleSubmitCapture() {
+    const trimmed = captureDraft.trim();
+    if (!trimmed) return;
+    if (
+      (parsedCapture.kind === 'task' || parsedCapture.kind === 'shopping') &&
+      onCaptureToTask
+    ) {
+      onCaptureToTask({
+        title: parsedCapture.cleanTitle || trimmed,
+        dueAt: parsedCapture.dueAtIso,
+        type: parsedCapture.kind,
+      });
+      setInsertNotice(
+        parsedCapture.kind === 'shopping'
+          ? 'Added to Checklist'
+          : parsedCapture.dueLabel
+            ? `Task scheduled (${parsedCapture.dueLabel})`
+            : 'Added to Today'
+      );
+      window.setTimeout(() => setInsertNotice(null), 2400);
+    } else {
+      const lines = (parsedCapture.cleanTitle || trimmed).split('\n');
+      const id = onCreateQuickNote(
+        lines[0] || 'Quick note',
+        lines.slice(1).join('\n'),
+        selectedFolderId
+      );
+      setSelectedId(id);
+    }
+    updateCaptureDraft('');
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-2 p-2 md:p-3">
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
-        {/* Apple Notes Top Bar */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
+        {/* Capture Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2.5">
           <div className="flex items-center gap-2.5">
             <span className="font-serif text-base font-medium text-[var(--ink-primary)]">
-              Notes
+              Capture
             </span>
-            <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
+            <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
               {filtered.length}
             </span>
             {insertNotice ? (
-              <span className="pos-flow-in rounded-full bg-[var(--accent-sage)]/15 px-2.5 py-0.5 font-mono text-[10px] text-[var(--accent-sage)]">
+              <span className="pos-flow-in rounded-md bg-[var(--accent-sage)]/15 px-2.5 py-0.5 font-mono text-[10px] text-[var(--accent-sage)]">
                 {insertNotice}
               </span>
             ) : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {activeNote && onConvertNoteToTask ? (
+              <button
+                type="button"
+                onClick={() => onConvertNoteToTask(activeNote)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 font-mono text-[11px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)] hover:text-[var(--accent-sage)]"
+                title="Turn active capture into a Today task"
+              >
+                <CheckSquare className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-sage)]" />
+                <span>Turn into Task</span>
+              </button>
+            ) : null}
+
             <button
               type="button"
               onClick={() => {
@@ -607,18 +751,18 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
                 );
                 setInsertOpen((prev) => !prev);
               }}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 font-mono text-[11px] text-[var(--ink-primary)] hover:border-[var(--accent-peach)] hover:text-[var(--accent-peach)]"
-              title="Insert active note or folder structure into Codebases"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 font-mono text-[11px] text-[var(--ink-primary)] hover:border-[var(--accent-peach)] hover:text-[var(--accent-peach)]"
+              title="Move active capture or folder into Notes"
             >
               <FolderInput className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-peach)]" />
-              <span>Insert to Codebases</span>
+              <span>Move to Notes</span>
             </button>
 
-            <div className="flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[10px]">
+            <div className="flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[10px]">
               <button
                 type="button"
                 onClick={() => setViewMode('split')}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors ${
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition-colors ${
                   viewMode === 'split'
                     ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
                     : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -630,7 +774,7 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
               <button
                 type="button"
                 onClick={() => setViewMode('gallery')}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors ${
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition-colors ${
                   viewMode === 'gallery'
                     ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
                     : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -644,11 +788,56 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
             <button
               type="button"
               onClick={handleCreateNew}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-sage)] px-3 py-1 font-mono text-[11px] font-medium text-[var(--on-accent)] hover:opacity-90"
+              className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-sage)] px-3 py-1 font-mono text-[11px] font-medium text-[var(--on-accent)] hover:opacity-90"
             >
               <Plus className="h-3.5 w-3.5 stroke-[1.75]" />
               <span>New Note</span>
             </button>
+          </div>
+        </div>
+
+        {/* Inline Capture Bar with Live Prefix & Time Chips */}
+        <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-2.5">
+          <div className="flex items-start gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 focus-within:border-[var(--accent-sage)]">
+            <textarea
+              ref={captureInputRef}
+              rows={1}
+              value={captureDraft}
+              onChange={(e) => updateCaptureDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  handleSubmitCapture();
+                } else if (e.key === 'Escape') {
+                  updateCaptureDraft('');
+                }
+              }}
+              placeholder="Capture a thought... (t: task, s: checklist, n: note, or 'tomorrow 5pm')"
+              className="min-h-[24px] flex-1 resize-none bg-transparent text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+            />
+            {captureDraft.trim() ? (
+              <div className="flex shrink-0 items-center gap-1.5">
+                <span className="rounded-md border border-[var(--accent-sage)]/40 bg-[var(--accent-sage)]/15 px-2 py-0.5 font-mono text-[10px] text-[var(--accent-sage)]">
+                  {parsedCapture.kind === 'task'
+                    ? 'Task'
+                    : parsedCapture.kind === 'shopping'
+                      ? 'Checklist'
+                      : 'Note'}
+                </span>
+                {parsedCapture.dueLabel ? (
+                  <span className="rounded-md border border-[var(--accent-peach)]/40 bg-[var(--accent-peach)]/15 px-2 py-0.5 font-mono text-[10px] text-[var(--accent-peach)]">
+                    {parsedCapture.dueLabel}
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={handleSubmitCapture}
+                  className="rounded-md bg-[var(--accent-sage)] px-2.5 py-1 font-mono text-[10px] font-medium text-[var(--on-accent)] hover:opacity-90"
+                >
+                  Save
+                </button>
+              </div>
+            ) : null}
           </div>
         </div>
 
@@ -660,7 +849,7 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
               <button
                 type="button"
                 onClick={() => setInsertSourceMode('note')}
-                className={`rounded-full border px-2.5 py-0.5 text-[11px] ${
+                className={`rounded-md border px-2.5 py-0.5 text-[11px] ${
                   insertSourceMode === 'note'
                     ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
                     : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]'
@@ -671,7 +860,7 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
               <button
                 type="button"
                 onClick={() => setInsertSourceMode('folder')}
-                className={`rounded-full border px-2.5 py-0.5 text-[11px] ${
+                className={`rounded-md border px-2.5 py-0.5 text-[11px] ${
                   insertSourceMode === 'folder'
                     ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
                     : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]'
@@ -688,7 +877,7 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
                 onChange={(e) =>
                   setTargetCodebaseFolderId(e.target.value || null)
                 }
-                className="h-7 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-[11px] text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
+                className="h-7 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-[11px] text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
               >
                 <option value="">Root Directory (Codebases)</option>
                 {codebaseFolders.map((f) => (
@@ -703,14 +892,14 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
               <button
                 type="button"
                 onClick={handleRunInsertToCodebases}
-                className="rounded-full bg-[var(--accent-peach)] px-3 py-1 text-[11px] font-medium text-[#1B1815]"
+                className="rounded-md bg-[var(--accent-peach)] px-3 py-1 text-[11px] font-medium text-[#1B1815]"
               >
                 Insert Now
               </button>
               <button
                 type="button"
                 onClick={() => setInsertOpen(false)}
-                className="rounded-full border border-[var(--border-hairline)] px-2.5 py-1 text-[11px] text-[var(--ink-muted)]"
+                className="rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-[11px] text-[var(--ink-muted)]"
               >
                 Cancel
               </button>
@@ -763,7 +952,7 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
                     type="button"
                     onClick={() => setNewFolderParentId(null)}
                     title="New Folder"
-                    className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)]"
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)]"
                   >
                     <FolderPlus className="h-3 w-3" />
                     <span>Folder</span>
@@ -783,11 +972,11 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
                       placeholder={
                         newFolderParentId ? 'Subfolder name...' : 'Folder name...'
                       }
-                      className="h-7 min-w-0 flex-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
+                      className="h-7 min-w-0 flex-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
                     />
                     <button
                       type="submit"
-                      className="rounded-full bg-[var(--accent-sage)] px-2 py-1 font-mono text-[10px] text-[var(--on-accent)]"
+                      className="rounded-md bg-[var(--accent-sage)] px-2 py-1 font-mono text-[10px] text-[var(--on-accent)]"
                     >
                       Add
                     </button>
@@ -797,14 +986,20 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
                 <button
                   type="button"
                   onClick={() => setSelectedFolderId(null)}
-                  className={`flex w-full items-center justify-between rounded-lg px-2 py-1 text-left text-xs ${
+                  className={`flex w-full items-center justify-between rounded-[var(--radius-sm)] px-2 py-1 text-left text-xs ${
                     selectedFolderId === null
-                      ? 'bg-[var(--accent-sage)]/15 text-[var(--accent-sage)]'
+                      ? 'bg-[var(--accent-strong)] text-[var(--on-accent)]'
                       : 'text-[var(--ink-primary)] hover:bg-[var(--bg-surface)]'
                   }`}
                 >
                   <span>All Notes</span>
-                  <span className="font-mono text-[10px] text-[var(--ink-muted)]">
+                  <span
+                    className={`font-mono text-[10px] ${
+                      selectedFolderId === null
+                        ? 'text-[var(--on-accent)] opacity-90'
+                        : 'text-[var(--ink-muted)]'
+                    }`}
+                  >
                     {items.length}
                   </span>
                 </button>
@@ -891,11 +1086,11 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    <div className="flex items-center gap-0.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 font-mono text-[10px]">
+                    <div className="flex items-center gap-0.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 font-mono text-[10px]">
                       <button
                         type="button"
                         onClick={() => setEditorMode('edit')}
-                        className={`rounded-full px-2 py-0.5 ${
+                        className={`rounded-md px-2 py-0.5 ${
                           editorMode === 'edit'
                             ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
                             : 'text-[var(--ink-muted)]'
@@ -906,7 +1101,7 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
                       <button
                         type="button"
                         onClick={() => setEditorMode('clean')}
-                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 ${
+                        className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 ${
                           editorMode === 'clean'
                             ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
                             : 'text-[var(--ink-muted)]'
@@ -923,7 +1118,7 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
                       title={
                         pinnedIds.has(activeNote.id) ? 'Unpin note' : 'Pin note'
                       }
-                      className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 font-mono text-[10px] transition-colors ${
+                      className={`inline-flex h-7 items-center gap-1 rounded-md border px-2.5 font-mono text-[10px] transition-colors ${
                         pinnedIds.has(activeNote.id)
                           ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
                           : 'border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -939,7 +1134,7 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
                       onClick={() => onDeleteItem(activeNote)}
                       title="Delete note"
                       aria-label="Delete note"
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-transparent text-[var(--ink-muted)] hover:border-[var(--accent-terracotta)]/50 hover:text-[var(--accent-terracotta)]"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-transparent text-[var(--ink-muted)] hover:border-[var(--accent-terracotta)]/50 hover:text-[var(--accent-terracotta)]"
                     >
                       <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
                     </button>

@@ -267,3 +267,56 @@ create policy "feedback_insert_anyone"
   for insert
   to anon, authenticated
   with check (true);
+
+-- Standalone user profiles (private by default, case-insensitive unique handle)
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  handle text not null check (char_length(handle) between 2 and 32),
+  display_name text,
+  title text,
+  avatar_seed text not null default '',
+  is_public boolean not null default false,
+  created_at timestamptz not null default timezone('utc', now()),
+  updated_at timestamptz not null default timezone('utc', now())
+);
+
+drop trigger if exists trg_profiles_updated_at on public.profiles;
+create trigger trg_profiles_updated_at
+  before update on public.profiles
+  for each row
+  execute function public.handle_items_updated_at();
+
+create unique index if not exists idx_profiles_handle_lower
+  on public.profiles (lower(handle));
+
+alter table public.profiles enable row level security;
+alter table public.profiles force row level security;
+
+drop policy if exists "profiles_select_own_or_public" on public.profiles;
+create policy "profiles_select_own_or_public"
+  on public.profiles
+  for select
+  to authenticated, anon
+  using (is_public = true or (select auth.uid()) = id);
+
+drop policy if exists "profiles_insert_own" on public.profiles;
+create policy "profiles_insert_own"
+  on public.profiles
+  for insert
+  to authenticated
+  with check ((select auth.uid()) = id);
+
+drop policy if exists "profiles_update_own" on public.profiles;
+create policy "profiles_update_own"
+  on public.profiles
+  for update
+  to authenticated
+  using ((select auth.uid()) = id)
+  with check ((select auth.uid()) = id);
+
+drop policy if exists "profiles_delete_own" on public.profiles;
+create policy "profiles_delete_own"
+  on public.profiles
+  for delete
+  to authenticated
+  using ((select auth.uid()) = id);

@@ -265,21 +265,21 @@ async function runViaWandbox(
       ? 'gcc-head-c'
       : language === 'cpp'
         ? 'gcc-head'
-        : 'cpython-3.15.2';
+        : 'cpython-3.12.7';
 
   const options =
     language === 'c'
       ? 'warning,c17'
       : language === 'cpp'
-        ? 'warning,c++23'
+        ? 'warning,c++20'
         : '';
 
   const runtimeLabel =
     language === 'c'
-      ? 'GCC 17 (cloud)'
+      ? 'GCC (cloud)'
       : language === 'cpp'
-        ? 'G++ 17 (cloud)'
-        : 'Python 3.15.2 (cloud)';
+        ? 'G++ (cloud)'
+        : 'Python 3.12 (cloud)';
 
   const sourceToRun =
     language === 'python' && debug ? wrapPythonForDebug(code) : code;
@@ -442,18 +442,51 @@ export async function POST(request: Request) {
       const binaryPath = join(workDir, 'a.out');
       await writeFile(sourcePath, code, 'utf8');
 
-      const stdFlag = language === 'c' ? '-std=c17' : '-std=c++23';
+      const stdFlag = language === 'c' ? '-std=c17' : '-std=c++20';
       const runtime = await getVersionLine(compiler);
+      const isClang = /clang/i.test(runtime) || compiler.endsWith('/g++');
+      const vlaFlag =
+        language === 'cpp' && isClang ? ['-Wno-vla-cxx-extension'] : [];
       const compileFlags = debug
-        ? [stdFlag, '-g', '-O0', '-Wall', '-fsanitize=address,undefined', sourcePath, '-o', binaryPath]
-        : [stdFlag, '-g', '-O2', '-Wall', sourcePath, '-o', binaryPath];
+        ? [stdFlag, '-g', '-O0', '-Wall', ...vlaFlag, '-fsanitize=address,undefined', sourcePath, '-o', binaryPath]
+        : [stdFlag, '-g', '-O2', '-Wall', ...vlaFlag, sourcePath, '-o', binaryPath];
       let compile = await runProcess(compiler, compileFlags, { cwd: workDir });
+
+      // Polyfill <bits/stdc++.h> for Apple Clang if missing
+      if (
+        compile.exitCode !== 0 &&
+        language === 'cpp' &&
+        /bits\/stdc\+\+\.h.*not found/i.test(compile.stderr)
+      ) {
+        const stdCppHeaders = [
+          '#include <iostream>',
+          '#include <vector>',
+          '#include <string>',
+          '#include <algorithm>',
+          '#include <map>',
+          '#include <set>',
+          '#include <unordered_map>',
+          '#include <unordered_set>',
+          '#include <queue>',
+          '#include <stack>',
+          '#include <cmath>',
+          '#include <numeric>',
+          '#include <climits>',
+          '#include <cstring>',
+        ].join('\n');
+        const polyfilled = code.replace(
+          /#include\s*<bits\/stdc\+\+\.h>/g,
+          stdCppHeaders
+        );
+        await writeFile(sourcePath, polyfilled, 'utf8');
+        compile = await runProcess(compiler, compileFlags, { cwd: workDir });
+      }
 
       // Fallback without sanitizers if host compiler lacks ASan/UBSan runtime
       if (debug && compile.exitCode !== 0 && /sanitizer|ld: library/i.test(compile.stderr)) {
         compile = await runProcess(
           compiler,
-          [stdFlag, '-g', '-O0', '-Wall', sourcePath, '-o', binaryPath],
+          [stdFlag, '-g', '-O0', '-Wall', ...vlaFlag, sourcePath, '-o', binaryPath],
           { cwd: workDir }
         );
       }

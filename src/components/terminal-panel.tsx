@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Bug,
@@ -84,11 +84,37 @@ export function TerminalPanel({
 
   const [zshCmd, setZshCmd] = useState('');
   const [zshRunning, setZshRunning] = useState(false);
+  const [cwd, setCwd] = useState('~/Task_manager');
+  const [homeDir, setHomeDir] = useState('');
+  const [termUser, setTermUser] = useState('knowted');
   const [zshLog, setZshLog] = useState<
-    Array<{ id: string; cmd: string; out: string; err?: string }>
+    Array<{ id: string; prompt: string; cmd: string; out: string; err?: string }>
   >([]);
   const [zshHistory, setZshHistory] = useState<string[]>([]);
   const [zshHistIdx, setZshHistIdx] = useState(-1);
+  const promptInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(apiUrl('/api/terminal/exec'))
+      .then((r) => r.json())
+      .then((data: { cwd?: string; home?: string; user?: string }) => {
+        if (cancelled) return;
+        if (data.cwd) setCwd(data.cwd);
+        if (data.home) setHomeDir(data.home);
+        if (data.user) setTermUser(data.user);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const shortCwd =
+    homeDir && cwd.startsWith(homeDir)
+      ? `~${cwd.slice(homeDir.length)}` || '~'
+      : cwd;
+  const promptPrefix = `${termUser}@knowted ${shortCwd} %`;
 
   const [gitState, setGitState] = useState<PracticeGitState>(() =>
     loadPracticeGitState()
@@ -216,18 +242,33 @@ export function TerminalPanel({
       onClear();
       return;
     }
+    if (/^(stdin|input)\s+/i.test(cmd)) {
+      const nextStdin = cmd.replace(/^(stdin|input)\s+/i, '');
+      onStdinChange(nextStdin);
+      setZshLog((prev) => [
+        ...prev,
+        {
+          id: `${Date.now()}`,
+          prompt: promptPrefix,
+          cmd,
+          out: `Program stdin queued: "${nextStdin}" (click Run to execute with this input)`,
+        },
+      ]);
+      return;
+    }
+    const activePrompt = promptPrefix;
     setZshRunning(true);
     try {
       const res = await fetch(apiUrl('/api/terminal/exec'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command: cmd }),
+        body: JSON.stringify({ command: cmd, cwd }),
       });
       if (res.status === 403) {
         const cloudOut = runCloudShellFallback(cmd);
         setZshLog((prev) => [
           ...prev,
-          { id: `${Date.now()}`, cmd, out: cloudOut },
+          { id: `${Date.now()}`, prompt: activePrompt, cmd, out: cloudOut },
         ]);
         return;
       }
@@ -235,11 +276,14 @@ export function TerminalPanel({
         stdout?: string;
         stderr?: string;
         error?: string;
+        cwd?: string;
       };
+      if (data.cwd) setCwd(data.cwd);
       setZshLog((prev) => [
         ...prev,
         {
           id: `${Date.now()}`,
+          prompt: activePrompt,
           cmd,
           out: data.stdout ?? '',
           err: data.stderr || data.error || undefined,
@@ -250,6 +294,7 @@ export function TerminalPanel({
         ...prev,
         {
           id: `${Date.now()}`,
+          prompt: activePrompt,
           cmd,
           out: '',
           err: err instanceof Error ? err.message : 'shell request failed',
@@ -392,33 +437,19 @@ export function TerminalPanel({
         </div>
       </div>
 
-      {/* Optional stdin bar for C / C++ / Python */}
-      {effectiveTab === 'terminal' ? (
-        <div className="flex shrink-0 items-center gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/40 px-3 py-1">
-          <span className="shrink-0 text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
-            stdin &gt;
-          </span>
-          <input
-            type="text"
-            value={stdinText}
-            onChange={(e) => onStdinChange(e.target.value)}
-            placeholder="Optional program input for cin / scanf / input()..."
-            aria-label="Program standard input"
-            className="w-full bg-transparent text-[11px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]/70 focus:outline-none"
-          />
-        </div>
-      ) : null}
-
       {/* Unified Mac/Linux Terminal Body / Debug / VS Code Git Status */}
       <div className="min-h-0 flex-1 overflow-y-auto leading-relaxed">
         {effectiveTab === 'terminal' ? (
-          <div className="flex h-full min-h-0 flex-col">
+          <div
+            onClick={() => promptInputRef.current?.focus()}
+            className="flex h-full min-h-0 cursor-text flex-col bg-[#141210]/40"
+          >
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
               {/* Program Run Output */}
               {output ? (
-                <div className="space-y-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/50 p-2.5">
+                <div className="space-y-1 border-l-2 border-[var(--accent-sage)] pl-2.5">
                   <p className="text-[10px] uppercase tracking-wider text-[var(--accent-sage)]">
-                    Program Output ({output.language ?? 'code'})
+                    [{output.language ?? 'code'}] {stdinText ? `stdin: "${stdinText}"` : 'stdout'}
                   </p>
                   {output.error ? (
                     <pre className="whitespace-pre-wrap text-[var(--accent-terracotta)]">
@@ -454,18 +485,17 @@ export function TerminalPanel({
               {/* Mac/Linux Shell Stream */}
               {zshLog.length === 0 && !output ? (
                 <p className="text-[var(--ink-muted)]">
-                  Mac/Linux Terminal ready. Click{' '}
-                  <span className="text-[var(--accent-peach)]">Run</span> on any
-                  code block or type shell commands below (e.g.{' '}
+                  Last login: {shortCwd} · Type shell commands (e.g.{' '}
                   <code className="text-[var(--ink-primary)]">ls -la</code>,{' '}
-                  <code className="text-[var(--ink-primary)]">pwd</code>,{' '}
-                  <code className="text-[var(--ink-primary)]">help</code>).
+                  <code className="text-[var(--ink-primary)]">cd src</code>,{' '}
+                  <code className="text-[var(--ink-primary)]">stdin 5 1 2 3 4 5</code>) or click{' '}
+                  <span className="text-[var(--accent-peach)]">Run</span>.
                 </p>
               ) : (
                 zshLog.map((entry) => (
                   <div key={entry.id} className="space-y-0.5">
                     <p className="text-[var(--accent-sage)]">
-                      knowted@local ~ %{' '}
+                      {entry.prompt}{' '}
                       <span className="text-[var(--ink-primary)]">
                         {entry.cmd}
                       </span>
@@ -483,41 +513,39 @@ export function TerminalPanel({
                   </div>
                 ))
               )}
-            </div>
 
-            <form
-              onSubmit={(e) => void handleRunZsh(e)}
-              className="flex shrink-0 items-center gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/50 px-3 py-1.5"
-            >
-              <span className="shrink-0 text-[11px] text-[var(--accent-sage)]">
-                knowted@local ~ %
-              </span>
-              <input
-                type="text"
-                value={zshCmd}
-                onChange={(e) => setZshCmd(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'ArrowUp' && zshHistory.length > 0) {
-                    e.preventDefault();
-                    const nextIdx = Math.min(zshHistIdx + 1, zshHistory.length - 1);
-                    setZshHistIdx(nextIdx);
-                    setZshCmd(zshHistory[nextIdx]);
-                  } else if (e.key === 'ArrowDown') {
-                    e.preventDefault();
-                    const nextIdx = zshHistIdx - 1;
-                    setZshHistIdx(nextIdx);
-                    setZshCmd(nextIdx >= 0 ? zshHistory[nextIdx] : '');
-                  }
-                }}
-                placeholder={
-                  zshRunning
-                    ? 'Running command...'
-                    : 'Enter terminal command (ls, pwd, python3 --version, clear...)'
-                }
-                aria-label="Terminal shell command"
-                className="min-w-0 flex-1 bg-transparent text-[11px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]/70 focus:outline-none"
-              />
-            </form>
+              {/* Live Inline Mac/Linux Prompt */}
+              <form
+                onSubmit={(e) => void handleRunZsh(e)}
+                className="flex items-center gap-2 pt-0.5"
+              >
+                <span className="shrink-0 text-[var(--accent-sage)]">
+                  {promptPrefix}
+                </span>
+                <input
+                  ref={promptInputRef}
+                  type="text"
+                  value={zshCmd}
+                  onChange={(e) => setZshCmd(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowUp' && zshHistory.length > 0) {
+                      e.preventDefault();
+                      const nextIdx = Math.min(zshHistIdx + 1, zshHistory.length - 1);
+                      setZshHistIdx(nextIdx);
+                      setZshCmd(zshHistory[nextIdx]);
+                    } else if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      const nextIdx = zshHistIdx - 1;
+                      setZshHistIdx(nextIdx);
+                      setZshCmd(nextIdx >= 0 ? zshHistory[nextIdx] : '');
+                    }
+                  }}
+                  placeholder={zshRunning ? 'running...' : ''}
+                  aria-label="Terminal shell command"
+                  className="min-w-0 flex-1 bg-transparent text-[var(--ink-primary)] focus:outline-none"
+                />
+              </form>
+            </div>
           </div>
         ) : effectiveTab === 'git' ? (
           /* VS Code-style Source Control / Git Status Panel */

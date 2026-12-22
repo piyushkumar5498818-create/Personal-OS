@@ -32,9 +32,9 @@ import { AuthModal } from '@/components/auth-modal';
 import { CommandPalette } from '@/components/command-palette';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { ErrorToast } from '@/components/error-toast';
+import { AppleNotesQuick } from '@/components/apple-notes-quick';
 import { FloatingGemini } from '@/components/floating-gemini';
 import { GitWorkspace } from '@/components/git-workspace';
-import { ItemRow } from '@/components/item-row';
 import { LeftNavRail } from '@/components/left-nav-rail';
 import {
   NotesWorkspace,
@@ -42,7 +42,6 @@ import {
 } from '@/components/notes-workspace';
 import { QuickCaptureBar } from '@/components/quick-capture-bar';
 import { ResizeHandle } from '@/components/resize-handle';
-import { TasksWorkspace } from '@/components/tasks-workspace';
 import {
   buildOptimisticFolder,
   buildOptimisticItem,
@@ -481,7 +480,7 @@ export default function HomePage() {
     folderId: string | null;
     dueAt: string | null;
     syncToGcal: boolean;
-  }) {
+  }): string {
     const nextTask = buildOptimisticItem({
       type: 'task',
       title: input.title,
@@ -499,6 +498,20 @@ export default function HomePage() {
         syncTaskInBackground(nextTask);
       }
     });
+    return nextTask.id;
+  }
+
+  function handleCreateQuickNoteDirect(title: string, body: string): string {
+    const nextQuick = buildOptimisticItem({
+      type: 'quick',
+      title,
+      body,
+      folder_id: null,
+      user_id: user?.id ?? null,
+    });
+    setItems((prev) => [nextQuick, ...prev]);
+    void persistItem(nextQuick).then(() => triggerPush());
+    return nextQuick.id;
   }
 
   function handleCreateNote(folderId: string | null): Item {
@@ -1574,40 +1587,21 @@ export default function HomePage() {
                 enableAutocomplete={settings.enableAutocomplete}
               />
             ) : activeSection === 'quick' ? (
-              <div
-                style={{ padding: 'var(--space-panel)' }}
-                className="h-full overflow-y-auto"
-              >
-                {!hydrated ? (
+              !hydrated ? (
+                <div className="p-4">
                   <div className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-8 text-center font-mono text-xs text-[var(--ink-muted)]">
                     Loading local IndexedDB cache...
                   </div>
-                ) : quickList.length === 0 ? (
-                  <div className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 py-12 text-center">
-                    <p className="font-serif text-base text-[var(--ink-primary)]">
-                      {searchQuery
-                        ? 'No matching quick notes.'
-                        : 'No quick notes yet.'}
-                    </p>
-                    <p className="mt-1.5 font-mono text-xs text-[var(--ink-muted)]">
-                      Jot fast thoughts here, separate from your Academic Notes folders.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="divide-y divide-[var(--border-hairline)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
-                    {quickList.map((item) => (
-                      <ItemRow
-                        key={item.id}
-                        item={item}
-                        nowMs={nowMs}
-                        onToggleComplete={handleToggleComplete}
-                        onUpdate={handleUpdateItem}
-                        onDelete={handleSoftDelete}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
+                </div>
+              ) : (
+                <AppleNotesQuick
+                  items={quickList}
+                  searchQuery={searchQuery}
+                  onCreateQuickNote={handleCreateQuickNoteDirect}
+                  onUpdateItem={handleUpdateItem}
+                  onDeleteItem={handleSoftDelete}
+                />
+              )
             ) : activeSection === 'git' ? (
               <GitWorkspace />
             ) : (

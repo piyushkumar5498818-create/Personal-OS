@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   CalendarPlus,
@@ -42,7 +42,7 @@ interface AgendaViewProps {
     folderId: string | null;
     dueAt: string | null;
     syncToGcal: boolean;
-  }) => void;
+  }) => string | void;
   onToggleComplete: (item: Item) => void;
   onUpdate: (
     id: string,
@@ -76,47 +76,30 @@ type TimelineEntry =
       item: Item;
     };
 
-function toLocalDateKey(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
+type EdgeCursor = 'grab' | 'ns-resize' | 'ew-resize';
 
-function isoFromDateAndTime(dayKey: string, timeStr: string): string {
-  const [y, m, d] = dayKey.split('-').map(Number);
-  const [hh, mm] = (timeStr || '18:00').split(':').map(Number);
-  const local = new Date(y, (m || 1) - 1, d || 1, hh || 18, mm || 0, 0, 0);
-  return local.toISOString();
-}
-
-function extractTimeHHMM(iso: string | null): string {
-  if (!iso) return '18:00';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '18:00';
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
-function eventOverlapsDay(
-  event: CalendarEvent,
-  dayStartMs: number,
-  dayEndMs: number,
-  dayKey: string
-): boolean {
-  if (event.is_all_day) {
-    return event.start_at <= dayKey && dayKey < event.end_at;
-  }
-  const startMs = Date.parse(event.start_at);
-  const endMs = Date.parse(event.end_at);
-  if (Number.isNaN(startMs)) return false;
-  const effectiveEnd = Number.isNaN(endMs) ? startMs : endMs;
-  return startMs <= dayEndMs && effectiveEnd >= dayStartMs;
+interface ActiveGesture {
+  mode:
+    | 'move'
+    | 'resize-top'
+    | 'resize-bottom'
+    | 'resize-left'
+    | 'resize-right'
+    | 'create-drag';
+  itemId?: string;
+  originDayIdx: number;
+  originStartMins: number;
+  originDurationMins: number;
+  dayIdx: number;
+  startMins: number;
+  durationMins: number;
+  moved: boolean;
 }
 
 const DURATION_STORAGE_KEY = 'knowted:deadline-durations-v1';
-const START_HOUR = 6;
-const END_HOUR = 23;
-const HOUR_HEIGHT = 44;
+const START_HOUR = 0;
+const END_HOUR = 24;
+const HOUR_HEIGHT = 48;
 
 function loadDurations(): Record<string, number> {
   if (typeof window === 'undefined') return {};
@@ -137,11 +120,115 @@ function saveDurations(map: Record<string, number>) {
   }
 }
 
-function formatDurationLabel(mins: number): string {
-  if (mins < 60) return `${mins}m`;
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+function toLocalDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function isoFromDateAndMins(dayKey: string, totalMins: number): string {
+  const [y, m, d] = dayKey.split('-').map(Number);
+  const clamped = Math.max(0, Math.min(23 * 60 + 45, totalMins));
+  const hh = Math.floor(clamped / 60);
+  const mm = clamped % 60;
+  return new Date(y, (m || 1) - 1, d || 1, hh, mm, 0, 0).toISOString();
+}
+
+function isoFromDateAndTime(dayKey: string, timeStr: string): string {
+  const [y, m, d] = dayKey.split('-').map(Number);
+  const [hh, mm] = (timeStr || '09:00').split(':').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1, hh || 0, mm || 0, 0, 0).toISOString();
+}
+
+function extractTimeHHMM(iso: string | null): string {
+  if (!iso) return '09:00';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '09:00';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function minsToHHMM(mins: number): string {
+  const clamped = Math.max(0, Math.min(24 * 60 - 1, mins));
+  const hh = Math.floor(clamped / 60);
+  const mm = clamped % 60;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+function hhmmToMins(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+function formatTimeRange(startMins: number, durationMins: number): string {
+  return `${minsToHHMM(startMins)} – ${minsToHHMM(startMins + durationMins)}`;
+}
+
+function eventOverlapsDay(
+  event: CalendarEvent,
+  dayStartMs: number,
+  dayEndMs: number,
+  dayKey: string
+): boolean {
+  if (event.is_all_day) {
+    return event.start_at <= dayKey && dayKey < event.end_at;
+  }
+  const startMs = Date.parse(event.start_at);
+  const endMs = Date.parse(event.end_at);
+  if (Number.isNaN(startMs)) return false;
+  const effectiveEnd = Number.isNaN(endMs) ? startMs : endMs;
+  return startMs <= dayEndMs && effectiveEnd >= dayStartMs;
+}
+
+interface PositionedBlock<T> {
+  data: T;
+  startMins: number;
+  durationMins: number;
+  col: number;
+  totalCols: number;
+}
+
+function computeOverlapLayout<T>(
+  entries: Array<{ data: T; startMins: number; durationMins: number }>
+): Array<PositionedBlock<T>> {
+  const sorted = [...entries].sort((a, b) => a.startMins - b.startMins);
+  const results: Array<PositionedBlock<T>> = [];
+  const active: Array<{ endMins: number; col: number; groupIdx: number }> = [];
+  const groupMaxCol: number[] = [];
+
+  for (const entry of sorted) {
+    const endMins = entry.startMins + Math.max(15, entry.durationMins);
+    for (let i = active.length - 1; i >= 0; i--) {
+      if (active[i].endMins <= entry.startMins) {
+        active.splice(i, 1);
+      }
+    }
+    const usedCols = new Set(active.map((a) => a.col));
+    let col = 0;
+    while (usedCols.has(col)) col++;
+
+    const groupIdx =
+      active.length > 0 ? active[0].groupIdx : groupMaxCol.length;
+    if (groupIdx === groupMaxCol.length) {
+      groupMaxCol.push(col + 1);
+    } else {
+      groupMaxCol[groupIdx] = Math.max(groupMaxCol[groupIdx], col + 1);
+    }
+
+    active.push({ endMins, col, groupIdx });
+    results.push({
+      data: entry.data,
+      startMins: entry.startMins,
+      durationMins: Math.max(15, entry.durationMins),
+      col,
+      totalCols: groupIdx, // temporarily store groupIdx, resolve below
+    });
+  }
+
+  return results.map((r) => ({
+    ...r,
+    totalCols: Math.max(1, groupMaxCol[r.totalCols] ?? 1),
+  }));
 }
 
 export const AgendaView = memo(function AgendaView({
@@ -162,25 +249,44 @@ export const AgendaView = memo(function AgendaView({
 }: AgendaViewProps) {
   const [connecting, setConnecting] = useState(false);
   const [viewMode, setViewMode] = useState<'month' | 'week' | 'day' | 'timeline'>(
-    compact ? 'timeline' : 'month'
+    compact ? 'timeline' : 'week'
   );
   const [focusDate, setFocusDate] = useState(() => new Date());
   const [durations, setDurations] = useState<Record<string, number>>(() =>
     loadDurations()
   );
 
-  // Add Deadline composer state
+  // Add / Edit Deadline Modal Composer
   const [composerOpen, setComposerOpen] = useState(false);
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftDate, setDraftDate] = useState(() => toLocalDateKey(new Date()));
-  const [draftTime, setDraftTime] = useState('18:00');
-  const [draftDuration, setDraftDuration] = useState(60);
+  const [draftStartTime, setDraftStartTime] = useState('09:00');
+  const [draftEndTime, setDraftEndTime] = useState('10:00');
   const [draftSyncGcal, setDraftSyncGcal] = useState(false);
 
-  // Drag & Drop state
+  // HTML5 Drag & Drop for Month + Unscheduled tray
   const [dragItemId, setDragItemId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
 
+  // 2D GCal Pointer Gesture state for Week/Day grid
+  const [gesture, setGesture] = useState<ActiveGesture | null>(null);
+  const [hoverCursors, setHoverCursors] = useState<Record<string, EdgeCursor>>(
+    {}
+  );
+  const timeGridBodyRef = useRef<HTMLDivElement | null>(null);
+
+  const q = searchQuery.trim().toLowerCase();
+  const todayKey = toLocalDateKey(new Date());
+
+  // Scroll Week/Day grid to ~08:00 on mount/view switch
+  useEffect(() => {
+    if ((viewMode === 'week' || viewMode === 'day') && timeGridBodyRef.current) {
+      timeGridBodyRef.current.scrollTop = 7 * HOUR_HEIGHT;
+    }
+  }, [viewMode]);
+
+  // M / W / D keyboard shortcuts
   useEffect(() => {
     if (compact) return;
     function onKeyDown(e: KeyboardEvent) {
@@ -212,9 +318,6 @@ export const AgendaView = memo(function AgendaView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [compact]);
 
-  const q = searchQuery.trim().toLowerCase();
-  const todayKey = toLocalDateKey(new Date());
-
   const {
     todayEntries,
     upcomingEntries,
@@ -245,7 +348,6 @@ export const AgendaView = memo(function AgendaView({
 
     let eventCount = 0;
     let taskCount = 0;
-    let quickCount = 0;
 
     for (const event of calendarEvents) {
       if (linkedEventIds.has(event.id)) continue;
@@ -315,7 +417,6 @@ export const AgendaView = memo(function AgendaView({
       } else if (item.type === 'quick') {
         const itemMs = Date.parse(item.created_at);
         if (!Number.isNaN(itemMs) && itemMs >= startMs && itemMs <= endMs) {
-          quickCount += 1;
           todayList.push({
             kind: 'item',
             sortMs: itemMs,
@@ -336,7 +437,6 @@ export const AgendaView = memo(function AgendaView({
       todayCounts: {
         events: eventCount,
         tasks: taskCount,
-        quick: quickCount,
       },
       scheduledByDay: dayDeadlinesMap,
       unscheduledTasks: unscheduled,
@@ -348,27 +448,21 @@ export const AgendaView = memo(function AgendaView({
     const year = focusDate.getFullYear();
     const month = focusDate.getMonth();
     const firstOfMonth = new Date(year, month, 1);
-    const startOffset = firstOfMonth.getDay(); // 0=Sun
+    const startOffset = firstOfMonth.getDay();
     const gridStart = new Date(year, month, 1 - startOffset);
 
-    const cells: Array<{
-      date: Date;
-      dayKey: string;
-      inMonth: boolean;
-    }> = [];
-    for (let i = 0; i < 42; i++) {
+    return Array.from({ length: 42 }, (_, i) => {
       const d = new Date(
         gridStart.getFullYear(),
         gridStart.getMonth(),
         gridStart.getDate() + i
       );
-      cells.push({
+      return {
         date: d,
         dayKey: toLocalDateKey(d),
         inMonth: d.getMonth() === month,
-      });
-    }
-    return cells;
+      };
+    });
   }, [focusDate]);
 
   const timeGridDays = useMemo(() => {
@@ -396,7 +490,9 @@ export const AgendaView = memo(function AgendaView({
       const label =
         entry.kind === 'event'
           ? formatAgendaDayLabel(new Date(entry.event.start_at))
-          : formatAgendaDayLabel(new Date(entry.item.due_at ?? entry.item.created_at));
+          : formatAgendaDayLabel(
+              new Date(entry.item.due_at ?? entry.item.created_at)
+            );
       const list = groups.get(label) ?? [];
       list.push(entry);
       groups.set(label, list);
@@ -404,27 +500,76 @@ export const AgendaView = memo(function AgendaView({
     return Array.from(groups.entries());
   }, [upcomingEntries]);
 
-  function openAddDeadlineForDay(dayKey: string, timeStr = '18:00') {
+  function openAddDeadline(
+    dayKey: string,
+    startTime = '09:00',
+    endTime = '10:00'
+  ) {
+    setEditingItemId(null);
     setDraftDate(dayKey);
-    setDraftTime(timeStr);
-    setDraftDuration(60);
+    setDraftStartTime(startTime);
+    setDraftEndTime(endTime);
     setDraftTitle('');
     setDraftSyncGcal(gcalConnected);
+    setComposerOpen(true);
+  }
+
+  function openEditDeadline(item: Item) {
+    setEditingItemId(item.id);
+    setDraftTitle(item.title);
+    const dKey = item.due_at
+      ? toLocalDateKey(new Date(item.due_at))
+      : todayKey;
+    const sTime = extractTimeHHMM(item.due_at);
+    const startM = hhmmToMins(sTime);
+    const dur = durations[item.id] ?? 60;
+    setDraftDate(dKey);
+    setDraftStartTime(sTime);
+    setDraftEndTime(minsToHHMM(Math.min(23 * 60 + 59, startM + dur)));
+    setDraftSyncGcal(item.sync_to_gcal);
     setComposerOpen(true);
   }
 
   function handleSaveDeadline(e: React.FormEvent) {
     e.preventDefault();
     const title = draftTitle.trim();
-    if (!title || !onCreateDeadline) return;
-    const dueAt = draftDate ? isoFromDateAndTime(draftDate, draftTime) : null;
-    onCreateDeadline({
-      title,
-      folderId: null,
-      dueAt,
-      syncToGcal: Boolean(draftSyncGcal && dueAt),
-    });
+    if (!title) return;
+    const startM = hhmmToMins(draftStartTime);
+    const endM = hhmmToMins(draftEndTime);
+    const durationMins = Math.max(15, endM > startM ? endM - startM : 60);
+    const dueAt = draftDate
+      ? isoFromDateAndTime(draftDate, draftStartTime)
+      : null;
+
+    if (editingItemId) {
+      onUpdate(editingItemId, {
+        title,
+        due_at: dueAt,
+        sync_to_gcal: Boolean(draftSyncGcal && dueAt),
+      });
+      setDurations((prev) => {
+        const next = { ...prev, [editingItemId]: durationMins };
+        saveDurations(next);
+        return next;
+      });
+    } else if (onCreateDeadline) {
+      const createdId = onCreateDeadline({
+        title,
+        folderId: null,
+        dueAt,
+        syncToGcal: Boolean(draftSyncGcal && dueAt),
+      });
+      if (typeof createdId === 'string' && createdId) {
+        setDurations((prev) => {
+          const next = { ...prev, [createdId]: durationMins };
+          saveDurations(next);
+          return next;
+        });
+      }
+    }
+
     setDraftTitle('');
+    setEditingItemId(null);
     setComposerOpen(false);
   }
 
@@ -437,37 +582,6 @@ export const AgendaView = memo(function AgendaView({
     const timeStr = overrideTime ?? extractTimeHHMM(target.due_at);
     const nextDue = isoFromDateAndTime(dayKey, timeStr);
     onUpdate(target.id, { due_at: nextDue });
-  }
-
-  function startResizeDuration(
-    e: React.PointerEvent<HTMLDivElement>,
-    itemId: string,
-    initialMins: number
-  ) {
-    e.preventDefault();
-    e.stopPropagation();
-    const startY = e.clientY;
-    let latestMins = initialMins;
-
-    function onMove(ev: PointerEvent) {
-      const deltaPx = ev.clientY - startY;
-      const deltaQuarterHours = Math.round((deltaPx / HOUR_HEIGHT) * 4);
-      latestMins = Math.min(480, Math.max(15, initialMins + deltaQuarterHours * 15));
-      setDurations((prev) => ({ ...prev, [itemId]: latestMins }));
-    }
-
-    function onUp() {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      setDurations((prev) => {
-        const next = { ...prev, [itemId]: latestMins };
-        saveDurations(next);
-        return next;
-      });
-    }
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
   }
 
   function handleDropUnschedule() {
@@ -488,6 +602,200 @@ export const AgendaView = memo(function AgendaView({
     onDelete(target);
   }
 
+  function detectEdgeCursor(
+    e: React.PointerEvent<HTMLDivElement>
+  ): EdgeCursor {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    if (y <= 6 || rect.height - y <= 6) return 'ns-resize';
+    if (viewMode === 'week' && (x <= 6 || rect.width - x <= 6)) {
+      return 'ew-resize';
+    }
+    return 'grab';
+  }
+
+  function startEventGesture(
+    e: React.PointerEvent<HTMLDivElement>,
+    item: Item,
+    dayIdx: number,
+    startMins: number,
+    durationMins: number
+  ) {
+    if ((e.target as HTMLElement).closest('button')) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const colWidth = rect.width;
+
+    let mode: ActiveGesture['mode'] = 'move';
+    if (y <= 6) mode = 'resize-top';
+    else if (rect.height - y <= 6) mode = 'resize-bottom';
+    else if (viewMode === 'week' && x <= 6) mode = 'resize-left';
+    else if (viewMode === 'week' && rect.width - x <= 6) mode = 'resize-right';
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let latest: ActiveGesture = {
+      mode,
+      itemId: item.id,
+      originDayIdx: dayIdx,
+      originStartMins: startMins,
+      originDurationMins: durationMins,
+      dayIdx,
+      startMins,
+      durationMins,
+      moved: false,
+    };
+    setGesture(latest);
+
+    function onMove(ev: PointerEvent) {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      const moved = latest.moved || Math.hypot(dx, dy) > 4;
+      const deltaQuarterHours = Math.round((dy / HOUR_HEIGHT) * 4);
+      const deltaMins = deltaQuarterHours * 15;
+      const dayStepWidth = Math.max(80, colWidth);
+      const deltaDays =
+        timeGridDays.length > 1 ? Math.round(dx / dayStepWidth) : 0;
+
+      let nextDayIdx = latest.originDayIdx;
+      let nextStart = latest.originStartMins;
+      let nextDur = latest.originDurationMins;
+
+      if (mode === 'move') {
+        nextDayIdx = Math.max(
+          0,
+          Math.min(timeGridDays.length - 1, latest.originDayIdx + deltaDays)
+        );
+        nextStart = Math.max(
+          0,
+          Math.min(24 * 60 - nextDur, latest.originStartMins + deltaMins)
+        );
+      } else if (mode === 'resize-bottom') {
+        nextDur = Math.max(
+          15,
+          Math.min(24 * 60 - nextStart, latest.originDurationMins + deltaMins)
+        );
+      } else if (mode === 'resize-top') {
+        const endMins = latest.originStartMins + latest.originDurationMins;
+        const candidateStart = Math.max(
+          0,
+          Math.min(endMins - 15, latest.originStartMins + deltaMins)
+        );
+        nextStart = candidateStart;
+        nextDur = endMins - candidateStart;
+      } else if (mode === 'resize-left' || mode === 'resize-right') {
+        nextDayIdx = Math.max(
+          0,
+          Math.min(timeGridDays.length - 1, latest.originDayIdx + deltaDays)
+        );
+      }
+
+      latest = {
+        ...latest,
+        dayIdx: nextDayIdx,
+        startMins: nextStart,
+        durationMins: nextDur,
+        moved,
+      };
+      setGesture(latest);
+    }
+
+    function onUp() {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setGesture(null);
+
+      if (!latest.moved) {
+        openEditDeadline(item);
+        return;
+      }
+
+      const targetDay = timeGridDays[latest.dayIdx]?.dayKey;
+      if (targetDay) {
+        const nextDue = isoFromDateAndMins(targetDay, latest.startMins);
+        onUpdate(item.id, { due_at: nextDue });
+      }
+      if (latest.durationMins !== latest.originDurationMins) {
+        setDurations((prev) => {
+          const next = { ...prev, [item.id]: latest.durationMins };
+          saveDurations(next);
+          return next;
+        });
+      }
+    }
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+
+  function startCreateDrag(
+    e: React.PointerEvent<HTMLDivElement>,
+    dayIdx: number,
+    dayKey: string
+  ) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const colRect = e.currentTarget.getBoundingClientRect();
+    const relY = e.clientY - colRect.top;
+    const rawMins = (relY / HOUR_HEIGHT) * 60;
+    const startSnap = Math.max(
+      0,
+      Math.min(23 * 60 + 45, Math.floor(rawMins / 15) * 15)
+    );
+    const startY = e.clientY;
+
+    let latest: ActiveGesture = {
+      mode: 'create-drag',
+      originDayIdx: dayIdx,
+      originStartMins: startSnap,
+      originDurationMins: 60,
+      dayIdx,
+      startMins: startSnap,
+      durationMins: 60,
+      moved: false,
+    };
+    setGesture(latest);
+
+    function onMove(ev: PointerEvent) {
+      const dy = ev.clientY - startY;
+      const moved = latest.moved || Math.abs(dy) > 6;
+      const curY = ev.clientY - colRect.top;
+      const curSnap = Math.max(
+        0,
+        Math.min(24 * 60, Math.round(((curY / HOUR_HEIGHT) * 60) / 15) * 15)
+      );
+      const minStart = Math.min(startSnap, curSnap);
+      const maxEnd = Math.max(startSnap + 15, curSnap);
+      latest = {
+        ...latest,
+        startMins: minStart,
+        durationMins: moved ? Math.max(15, maxEnd - minStart) : 60,
+        moved,
+      };
+      setGesture(latest);
+    }
+
+    function onUp() {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setGesture(null);
+
+      const sTime = minsToHHMM(latest.startMins);
+      const eTime = minsToHHMM(
+        Math.min(23 * 60 + 59, latest.startMins + latest.durationMins)
+      );
+      openAddDeadline(dayKey, sTime, eTime);
+    }
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+
   function handleConnectGcal() {
     if (!isSignedIn) {
       onOpenAuth();
@@ -498,6 +806,9 @@ export const AgendaView = memo(function AgendaView({
       setConnecting(false);
     });
   }
+
+  const nowDate = new Date(nowMs ?? Date.now());
+  const nowMinutes = nowDate.getHours() * 60 + nowDate.getMinutes();
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
@@ -543,7 +854,7 @@ export const AgendaView = memo(function AgendaView({
                 >
                   <span>{v.label}</span>
                   {v.key ? (
-                    <span className="opacity-70 text-[9px]">{v.key}</span>
+                    <span className="text-[9px] opacity-70">{v.key}</span>
                   ) : null}
                 </button>
               ))}
@@ -553,7 +864,7 @@ export const AgendaView = memo(function AgendaView({
           {onCreateDeadline ? (
             <button
               type="button"
-              onClick={() => openAddDeadlineForDay(todayKey)}
+              onClick={() => openAddDeadline(todayKey)}
               className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-sage)] px-3 py-1.5 font-mono text-[11px] font-medium text-[var(--on-accent)] transition-opacity hover:opacity-90"
             >
               <Plus className="h-3.5 w-3.5 stroke-[1.75]" />
@@ -587,8 +898,8 @@ export const AgendaView = memo(function AgendaView({
         </div>
       </div>
 
-      {/* Inline Add Deadline Composer */}
-      {composerOpen && onCreateDeadline ? (
+      {/* Add / Edit Deadline Composer with Starting From & Till When */}
+      {composerOpen ? (
         <form
           onSubmit={handleSaveDeadline}
           className="pos-flow-in flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--accent-sage)]/60 bg-[var(--bg-surface)] p-3"
@@ -598,33 +909,34 @@ export const AgendaView = memo(function AgendaView({
             autoFocus
             value={draftTitle}
             onChange={(e) => setDraftTitle(e.target.value)}
-            placeholder="Deadline title (e.g. Submit Lab Report)..."
-            className="h-8 min-w-[200px] flex-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
+            placeholder="Add title (e.g. DSA Practice, Lab Submission)..."
+            className="h-8 min-w-[180px] flex-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
           />
           <input
             type="date"
             value={draftDate}
             onChange={(e) => setDraftDate(e.target.value)}
+            aria-label="Date"
             className="h-8 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
           />
-          <input
-            type="time"
-            value={draftTime}
-            onChange={(e) => setDraftTime(e.target.value)}
-            className="h-8 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
-          />
-          <select
-            value={draftDuration}
-            onChange={(e) => setDraftDuration(Number(e.target.value))}
-            aria-label="Deadline duration"
-            className="h-8 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
-          >
-            <option value={30}>30m</option>
-            <option value={60}>1h</option>
-            <option value={90}>1.5h</option>
-            <option value={120}>2h</option>
-            <option value={180}>3h</option>
-          </select>
+          <div className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--ink-muted)]">
+            <span>From</span>
+            <input
+              type="time"
+              value={draftStartTime}
+              onChange={(e) => setDraftStartTime(e.target.value)}
+              aria-label="Starting from"
+              className="h-8 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
+            />
+            <span>Till</span>
+            <input
+              type="time"
+              value={draftEndTime}
+              onChange={(e) => setDraftEndTime(e.target.value)}
+              aria-label="Till when"
+              className="h-8 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 font-mono text-xs text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
+            />
+          </div>
           {gcalConnected ? (
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 font-mono text-[11px] text-[var(--ink-primary)]">
               <input
@@ -642,11 +954,29 @@ export const AgendaView = memo(function AgendaView({
             className="inline-flex h-8 items-center gap-1 rounded-full bg-[var(--accent-sage)] px-3.5 font-mono text-[11px] font-medium text-[var(--on-accent)] disabled:opacity-40"
           >
             <Check className="h-3.5 w-3.5 stroke-[1.75]" />
-            <span>Save</span>
+            <span>{editingItemId ? 'Update' : 'Save'}</span>
           </button>
+          {editingItemId ? (
+            <button
+              type="button"
+              onClick={() => {
+                const target = items.find((i) => i.id === editingItemId);
+                if (target) onDelete(target);
+                setComposerOpen(false);
+                setEditingItemId(null);
+              }}
+              aria-label="Delete deadline"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--accent-terracotta)]/50 text-[var(--accent-terracotta)] hover:bg-[var(--accent-terracotta)]/15"
+            >
+              <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
+            </button>
+          ) : null}
           <button
             type="button"
-            onClick={() => setComposerOpen(false)}
+            onClick={() => {
+              setComposerOpen(false);
+              setEditingItemId(null);
+            }}
             aria-label="Cancel deadline"
             className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
           >
@@ -655,7 +985,7 @@ export const AgendaView = memo(function AgendaView({
         </form>
       ) : null}
 
-      {/* Drag-Out Dropzones (Unschedule or Delete) visible while dragging */}
+      {/* Drag-Out Dropzones (Unschedule or Delete) visible while HTML5 dragging */}
       {dragItemId ? (
         <div className="pos-flow-in grid grid-cols-2 gap-2">
           <div
@@ -702,7 +1032,7 @@ export const AgendaView = memo(function AgendaView({
 
       {viewMode !== 'timeline' && !compact ? (
         <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
-          {/* Notion / GCal-style Month, Week & Day Calendar */}
+          {/* Google Calendar Clone: Month, Week & Day */}
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
             <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2">
               <div className="flex items-center gap-2">
@@ -713,8 +1043,16 @@ export const AgendaView = memo(function AgendaView({
                       viewMode === 'month'
                         ? new Date(prev.getFullYear(), prev.getMonth() - 1, 1)
                         : viewMode === 'week'
-                          ? new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() - 7)
-                          : new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() - 1)
+                          ? new Date(
+                              prev.getFullYear(),
+                              prev.getMonth(),
+                              prev.getDate() - 7
+                            )
+                          : new Date(
+                              prev.getFullYear(),
+                              prev.getMonth(),
+                              prev.getDate() - 1
+                            )
                     )
                   }
                   aria-label="Previous period"
@@ -736,8 +1074,16 @@ export const AgendaView = memo(function AgendaView({
                       viewMode === 'month'
                         ? new Date(prev.getFullYear(), prev.getMonth() + 1, 1)
                         : viewMode === 'week'
-                          ? new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() + 7)
-                          : new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() + 1)
+                          ? new Date(
+                              prev.getFullYear(),
+                              prev.getMonth(),
+                              prev.getDate() + 7
+                            )
+                          : new Date(
+                              prev.getFullYear(),
+                              prev.getMonth(),
+                              prev.getDate() + 1
+                            )
                     )
                   }
                   aria-label="Next period"
@@ -762,153 +1108,182 @@ export const AgendaView = memo(function AgendaView({
               <span className="hidden font-mono text-[10px] text-[var(--ink-muted)] sm:inline">
                 {viewMode === 'month'
                   ? 'Drag deadlines between days · Click any day to add'
-                  : 'Click any time slot to add · Drag bottom edge to resize'}
+                  : 'Drag on grid to create · Drag edges to resize · Drag center to move'}
               </span>
             </div>
 
             {viewMode === 'month' ? (
               <>
                 <div className="grid shrink-0 grid-cols-7 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/50 font-mono text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
-              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
-                <div key={d} className="px-2 py-1.5 text-center">
-                  {d}
+                  {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(
+                    (d) => (
+                      <div key={d} className="px-2 py-1.5 text-center">
+                        {d}
+                      </div>
+                    )
+                  )}
                 </div>
-              ))}
-            </div>
 
-            <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6 overflow-y-auto">
-              {calendarGridDays.map((cell) => {
-                const dayItems = scheduledByDay.get(cell.dayKey) ?? [];
-                const dayEvents = eventsByDay.get(cell.dayKey) ?? [];
-                const isToday = cell.dayKey === todayKey;
-                const isDropHere = dropTarget === cell.dayKey;
+                <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6 overflow-y-auto">
+                  {calendarGridDays.map((cell) => {
+                    const dayItems = scheduledByDay.get(cell.dayKey) ?? [];
+                    const dayEvents = eventsByDay.get(cell.dayKey) ?? [];
+                    const isToday = cell.dayKey === todayKey;
+                    const isDropHere = dropTarget === cell.dayKey;
 
-                return (
-                  <div
-                    key={cell.dayKey}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      if (dropTarget !== cell.dayKey) setDropTarget(cell.dayKey);
-                    }}
-                    onDragLeave={() => {
-                      if (dropTarget === cell.dayKey) setDropTarget(null);
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      handleDropOnDay(cell.dayKey);
-                    }}
-                    onClick={() => openAddDeadlineForDay(cell.dayKey)}
-                    className={`group flex min-h-[86px] cursor-pointer flex-col border-b border-r border-[var(--border-hairline)] p-1.5 transition-colors ${
-                      isDropHere
-                        ? 'bg-[var(--accent-sage)]/15'
-                        : cell.inMonth
-                          ? 'bg-[var(--bg-canvas)] hover:bg-[var(--bg-surface)]/40'
-                          : 'bg-[var(--bg-surface)]/25 opacity-60'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span
-                        className={`inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 font-mono text-[10px] ${
-                          isToday
-                            ? 'bg-[var(--accent-sage)] font-semibold text-[var(--on-accent)]'
-                            : 'text-[var(--ink-muted)]'
+                    return (
+                      <div
+                        key={cell.dayKey}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          if (dropTarget !== cell.dayKey)
+                            setDropTarget(cell.dayKey);
+                        }}
+                        onDragLeave={() => {
+                          if (dropTarget === cell.dayKey) setDropTarget(null);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          handleDropOnDay(cell.dayKey);
+                        }}
+                        onClick={() => openAddDeadline(cell.dayKey)}
+                        className={`group flex min-h-[86px] cursor-pointer flex-col border-b border-r border-[var(--border-hairline)] p-1.5 transition-colors ${
+                          isDropHere
+                            ? 'bg-[var(--accent-sage)]/15'
+                            : cell.inMonth
+                              ? 'bg-[var(--bg-canvas)] hover:bg-[var(--bg-surface)]/40'
+                              : 'bg-[var(--bg-surface)]/25 opacity-60'
                         }`}
                       >
-                        {cell.date.getDate()}
-                      </span>
-                      <Plus className="h-3 w-3 text-[var(--ink-muted)] opacity-0 transition-opacity group-hover:opacity-100" />
-                    </div>
-
-                    <div className="mt-1 space-y-1 overflow-y-auto">
-                      {dayItems.map((item) => (
-                        <div
-                          key={item.id}
-                          draggable
-                          onClick={(e) => e.stopPropagation()}
-                          onDragStart={(e) => {
-                            e.stopPropagation();
-                            setDragItemId(item.id);
-                          }}
-                          onDragEnd={() => {
-                            setDragItemId(null);
-                            setDropTarget(null);
-                          }}
-                          className={`flex cursor-grab items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] active:cursor-grabbing ${
-                            item.is_completed
-                              ? 'border-[var(--border-hairline)] bg-[var(--bg-surface)]/50 text-[var(--ink-muted)] line-through'
-                              : 'border-[var(--accent-peach)]/50 bg-[var(--bg-surface)] text-[var(--ink-primary)]'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => onToggleComplete(item)}
-                            aria-label="Toggle deadline completion"
-                            className={`h-2.5 w-2.5 shrink-0 rounded-full border ${
-                              item.is_completed
-                                ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)]'
-                                : 'border-[var(--accent-peach)]'
+                        <div className="flex items-center justify-between">
+                          <span
+                            className={`inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 font-mono text-[10px] ${
+                              isToday
+                                ? 'bg-[var(--accent-sage)] font-semibold text-[var(--on-accent)]'
+                                : 'text-[var(--ink-muted)]'
                             }`}
-                          />
-                          <span className="min-w-0 flex-1 truncate">
-                            {item.title}
+                          >
+                            {cell.date.getDate()}
                           </span>
+                          <Plus className="h-3 w-3 text-[var(--ink-muted)] opacity-0 transition-opacity group-hover:opacity-100" />
                         </div>
-                      ))}
 
-                      {dayEvents.map((ev) => (
-                        <div
-                          key={ev.id}
-                          onClick={(e) => e.stopPropagation()}
-                          className="truncate rounded-md border border-[var(--accent-sage)]/40 bg-[var(--accent-sage)]/10 px-1.5 py-0.5 font-mono text-[10px] text-[var(--accent-sage)]"
-                          title={ev.title}
-                        >
-                          {ev.title}
+                        <div className="mt-1 space-y-1 overflow-y-auto">
+                          {dayItems.map((item) => (
+                            <div
+                              key={item.id}
+                              draggable
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditDeadline(item);
+                              }}
+                              onDragStart={(e) => {
+                                e.stopPropagation();
+                                setDragItemId(item.id);
+                              }}
+                              onDragEnd={() => {
+                                setDragItemId(null);
+                                setDropTarget(null);
+                              }}
+                              className={`flex cursor-grab items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] active:cursor-grabbing ${
+                                item.is_completed
+                                  ? 'border-[var(--border-hairline)] bg-[var(--bg-surface)]/50 text-[var(--ink-muted)] line-through'
+                                  : 'border-[var(--accent-peach)]/50 bg-[var(--bg-surface)] text-[var(--ink-primary)]'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onToggleComplete(item);
+                                }}
+                                aria-label="Toggle deadline completion"
+                                className={`h-2.5 w-2.5 shrink-0 rounded-full border ${
+                                  item.is_completed
+                                    ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)]'
+                                    : 'border-[var(--accent-peach)]'
+                                }`}
+                              />
+                              <span className="min-w-0 flex-1 truncate">
+                                {item.title}
+                              </span>
+                            </div>
+                          ))}
+
+                          {dayEvents.map((ev) => (
+                            <div
+                              key={ev.id}
+                              onClick={(e) => e.stopPropagation()}
+                              className="truncate rounded-md border border-[var(--accent-sage)]/40 bg-[var(--accent-sage)]/10 px-1.5 py-0.5 font-mono text-[10px] text-[var(--accent-sage)]"
+                              title={ev.title}
+                            >
+                              {ev.title}
+                            </div>
+                          ))}
                         </div>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </>
             ) : (
-              /* GCal-style Week & Day Hourly Time-Grid with proportional resize */
+              /* 99% GCal Clone: Week & Day 24-Hour Grid with 2D Drag, All-Edge Resize & Overlap Layout */
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 <div
                   style={{
-                    gridTemplateColumns: `52px repeat(${timeGridDays.length}, minmax(0, 1fr))`,
+                    gridTemplateColumns: `56px repeat(${timeGridDays.length}, minmax(0, 1fr))`,
                   }}
                   className="grid shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/60 font-mono text-[10px] uppercase tracking-wider text-[var(--ink-muted)]"
                 >
-                  <div className="px-2 py-2 text-right">Time</div>
+                  <div className="px-2 py-2 text-right">GMT</div>
                   {timeGridDays.map((d) => {
                     const isToday = d.dayKey === todayKey;
+                    const allDayEvents = (eventsByDay.get(d.dayKey) ?? []).filter(
+                      (ev) => ev.is_all_day
+                    );
                     return (
                       <div
                         key={d.dayKey}
-                        className={`border-l border-[var(--border-hairline)] px-2 py-2 text-center ${
-                          isToday ? 'text-[var(--accent-sage)] font-semibold' : ''
-                        }`}
+                        className="border-l border-[var(--border-hairline)] px-2 py-1.5 text-center"
                       >
-                        {d.date.toLocaleDateString(undefined, {
-                          weekday: 'short',
-                          day: 'numeric',
-                        })}
+                        <div
+                          className={
+                            isToday
+                              ? 'font-semibold text-[var(--accent-sage)]'
+                              : ''
+                          }
+                        >
+                          {d.date.toLocaleDateString(undefined, {
+                            weekday: 'short',
+                            day: 'numeric',
+                          })}
+                        </div>
+                        {allDayEvents.map((ev) => (
+                          <div
+                            key={ev.id}
+                            className="mt-1 truncate rounded bg-[var(--accent-sage)]/15 px-1 py-0.5 text-[9px] text-[var(--accent-sage)]"
+                          >
+                            {ev.title}
+                          </div>
+                        ))}
                       </div>
                     );
                   })}
                 </div>
 
-                <div className="min-h-0 flex-1 overflow-y-auto">
+                <div
+                  ref={timeGridBodyRef}
+                  className="min-h-0 flex-1 overflow-y-auto"
+                >
                   <div
                     style={{
-                      gridTemplateColumns: `52px repeat(${timeGridDays.length}, minmax(0, 1fr))`,
+                      gridTemplateColumns: `56px repeat(${timeGridDays.length}, minmax(0, 1fr))`,
                       height: `${(END_HOUR - START_HOUR) * HOUR_HEIGHT}px`,
                     }}
-                    className="grid relative"
+                    className="relative grid select-none"
                   >
-                    {/* Hour labels */}
-                    <div className="relative select-none border-r border-[var(--border-hairline)] bg-[var(--bg-surface)]/25 font-mono text-[10px] text-[var(--ink-muted)]">
+                    {/* Hour Gutter */}
+                    <div className="relative border-r border-[var(--border-hairline)] bg-[var(--bg-surface)]/25 font-mono text-[10px] text-[var(--ink-muted)]">
                       {Array.from(
                         { length: END_HOUR - START_HOUR },
                         (_, idx) => START_HOUR + idx
@@ -916,96 +1291,232 @@ export const AgendaView = memo(function AgendaView({
                         <div
                           key={hr}
                           style={{ height: `${HOUR_HEIGHT}px` }}
-                          className="border-b border-[var(--border-hairline)]/60 pr-1.5 pt-0.5 text-right"
+                          className="border-b border-[var(--border-hairline)]/60 pr-2 pt-0.5 text-right"
                         >
                           {String(hr).padStart(2, '0')}:00
                         </div>
                       ))}
                     </div>
 
-                    {/* Day columns */}
-                    {timeGridDays.map((d) => {
-                      const dayItems = scheduledByDay.get(d.dayKey) ?? [];
+                    {/* Day Columns */}
+                    {timeGridDays.map((d, dayIdx) => {
+                      const rawItems = scheduledByDay.get(d.dayKey) ?? [];
+                      const timedItems = rawItems
+                        .filter(
+                          (it) =>
+                            !(
+                              gesture &&
+                              gesture.mode !== 'create-drag' &&
+                              gesture.itemId === it.id &&
+                              gesture.dayIdx !== dayIdx
+                            )
+                        )
+                        .map((it) => {
+                          const isActive =
+                            gesture &&
+                            gesture.mode !== 'create-drag' &&
+                            gesture.itemId === it.id;
+                          const dueDate = it.due_at ? new Date(it.due_at) : null;
+                          const origStart = dueDate
+                            ? dueDate.getHours() * 60 + dueDate.getMinutes()
+                            : 9 * 60;
+                          const origDur = durations[it.id] ?? 60;
+                          return {
+                            data: it,
+                            startMins: isActive ? gesture.startMins : origStart,
+                            durationMins: isActive
+                              ? gesture.durationMins
+                              : origDur,
+                          };
+                        });
+
+                      // Include event moved into this column during gesture
+                      if (
+                        gesture &&
+                        gesture.mode !== 'create-drag' &&
+                        gesture.itemId &&
+                        gesture.dayIdx === dayIdx &&
+                        !timedItems.some((t) => t.data.id === gesture.itemId)
+                      ) {
+                        const movedItem = items.find(
+                          (i) => i.id === gesture.itemId
+                        );
+                        if (movedItem) {
+                          timedItems.push({
+                            data: movedItem,
+                            startMins: gesture.startMins,
+                            durationMins: gesture.durationMins,
+                          });
+                        }
+                      }
+
+                      const positioned = computeOverlapLayout(timedItems);
+                      const timedGcalEvents = (
+                        eventsByDay.get(d.dayKey) ?? []
+                      ).filter((ev) => !ev.is_all_day);
+
                       return (
                         <div
                           key={d.dayKey}
-                          className="relative border-l border-[var(--border-hairline)]"
+                          onPointerDown={(e) =>
+                            startCreateDrag(e, dayIdx, d.dayKey)
+                          }
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            setDropTarget(d.dayKey);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const mins = Math.max(
+                              0,
+                              Math.min(
+                                23 * 60 + 45,
+                                Math.floor(
+                                  (((e.clientY - rect.top) / HOUR_HEIGHT) * 60) /
+                                    15
+                                ) * 15
+                              )
+                            );
+                            handleDropOnDay(d.dayKey, minsToHHMM(mins));
+                          }}
+                          className="relative cursor-crosshair border-l border-[var(--border-hairline)]"
                         >
+                          {/* Hourly Background Gridlines */}
                           {Array.from(
                             { length: END_HOUR - START_HOUR },
                             (_, idx) => START_HOUR + idx
-                          ).map((hr) => {
-                            const slotKey = `${d.dayKey}-${hr}`;
-                            const timeStr = `${String(hr).padStart(2, '0')}:00`;
+                          ).map((hr) => (
+                            <div
+                              key={hr}
+                              style={{ height: `${HOUR_HEIGHT}px` }}
+                              className="border-b border-[var(--border-hairline)]/50"
+                            />
+                          ))}
+
+                          {/* Current Time Indicator Line on Today */}
+                          {d.dayKey === todayKey ? (
+                            <div
+                              style={{
+                                top: `${(nowMinutes / 60) * HOUR_HEIGHT}px`,
+                              }}
+                              className="pointer-events-none absolute inset-x-0 z-20 flex items-center"
+                            >
+                              <span className="-ml-1 h-2 w-2 rounded-full bg-[var(--accent-terracotta)]" />
+                              <div className="h-[1.5px] flex-1 bg-[var(--accent-terracotta)]" />
+                            </div>
+                          ) : null}
+
+                          {/* Live Create-Drag Preview Block */}
+                          {gesture?.mode === 'create-drag' &&
+                          gesture.dayIdx === dayIdx ? (
+                            <div
+                              style={{
+                                top: `${(gesture.startMins / 60) * HOUR_HEIGHT}px`,
+                                height: `${Math.max(
+                                  18,
+                                  (gesture.durationMins / 60) * HOUR_HEIGHT
+                                )}px`,
+                              }}
+                              className="pointer-events-none absolute inset-x-1 z-20 rounded-lg border border-[var(--accent-sage)] bg-[var(--accent-sage)]/25 px-2 py-1 font-mono text-[10px] text-[var(--ink-primary)]"
+                            >
+                              New ·{' '}
+                              {formatTimeRange(
+                                gesture.startMins,
+                                gesture.durationMins
+                              )}
+                            </div>
+                          ) : null}
+
+                          {/* Google Calendar Timed Events */}
+                          {timedGcalEvents.map((ev) => {
+                            const s = new Date(ev.start_at);
+                            const eDate = new Date(ev.end_at);
+                            const sMins = s.getHours() * 60 + s.getMinutes();
+                            const dur = Math.max(
+                              30,
+                              Math.round((eDate.getTime() - s.getTime()) / 60000)
+                            );
                             return (
                               <div
-                                key={slotKey}
-                                onDragOver={(e) => {
-                                  e.preventDefault();
-                                  if (dropTarget !== slotKey) setDropTarget(slotKey);
+                                key={ev.id}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                style={{
+                                  top: `${(sMins / 60) * HOUR_HEIGHT}px`,
+                                  height: `${Math.max(
+                                    22,
+                                    (dur / 60) * HOUR_HEIGHT
+                                  )}px`,
                                 }}
-                                onDragLeave={() => {
-                                  if (dropTarget === slotKey) setDropTarget(null);
-                                }}
-                                onDrop={(e) => {
-                                  e.preventDefault();
-                                  handleDropOnDay(d.dayKey, timeStr);
-                                }}
-                                onClick={() => openAddDeadlineForDay(d.dayKey, timeStr)}
-                                style={{ height: `${HOUR_HEIGHT}px` }}
-                                className={`cursor-pointer border-b border-[var(--border-hairline)]/50 transition-colors ${
-                                  dropTarget === slotKey
-                                    ? 'bg-[var(--accent-sage)]/20'
-                                    : 'hover:bg-[var(--bg-surface)]/40'
-                                }`}
-                              />
+                                className="absolute inset-x-1 z-10 overflow-hidden rounded-lg border border-[var(--accent-sage)]/60 bg-[var(--accent-sage)]/15 px-2 py-1 font-mono text-[10px] text-[var(--accent-sage)]"
+                              >
+                                <p className="truncate font-medium">
+                                  {ev.title}
+                                </p>
+                                <p className="text-[9px] opacity-80">
+                                  {formatTimeRange(sMins, dur)}
+                                </p>
+                              </div>
                             );
                           })}
 
-                          {/* Proportionally sized & bottom-resizable deadline blocks */}
-                          {dayItems.map((item) => {
-                            const dueDate = item.due_at ? new Date(item.due_at) : null;
-                            const hour = dueDate ? dueDate.getHours() : 18;
-                            const min = dueDate ? dueDate.getMinutes() : 0;
-                            const clampedHour = Math.min(
-                              END_HOUR - 1,
-                              Math.max(START_HOUR, hour)
-                            );
-                            const mins = durations[item.id] ?? 60;
-                            const topPx =
-                              (clampedHour - START_HOUR + min / 60) * HOUR_HEIGHT;
+                          {/* Interactive 2D Draggable & All-Edge Resizable Deadline Blocks */}
+                          {positioned.map((block) => {
+                            const item = block.data;
+                            const topPx = (block.startMins / 60) * HOUR_HEIGHT;
                             const heightPx = Math.max(
                               22,
-                              Math.round((mins / 60) * HOUR_HEIGHT)
+                              (block.durationMins / 60) * HOUR_HEIGHT
                             );
+                            const widthPct = 100 / block.totalCols;
+                            const leftPct = block.col * widthPct;
+                            const cursor = hoverCursors[item.id] ?? 'grab';
+                            const isActive = gesture?.itemId === item.id;
 
                             return (
                               <div
                                 key={item.id}
-                                draggable
-                                onClick={(e) => e.stopPropagation()}
-                                onDragStart={(e) => {
-                                  e.stopPropagation();
-                                  setDragItemId(item.id);
+                                onPointerMove={(e) => {
+                                  const nextCursor = detectEdgeCursor(e);
+                                  if (hoverCursors[item.id] !== nextCursor) {
+                                    setHoverCursors((prev) => ({
+                                      ...prev,
+                                      [item.id]: nextCursor,
+                                    }));
+                                  }
                                 }}
-                                onDragEnd={() => {
-                                  setDragItemId(null);
-                                  setDropTarget(null);
-                                }}
+                                onPointerDown={(e) =>
+                                  startEventGesture(
+                                    e,
+                                    item,
+                                    dayIdx,
+                                    block.startMins,
+                                    block.durationMins
+                                  )
+                                }
                                 style={{
                                   top: `${topPx}px`,
                                   height: `${heightPx}px`,
+                                  left: `calc(${leftPct}% + 2px)`,
+                                  width: `calc(${widthPct}% - 4px)`,
+                                  cursor: isActive ? 'grabbing' : cursor,
                                 }}
-                                className={`absolute inset-x-1 z-10 flex cursor-grab flex-col justify-between overflow-hidden rounded-lg border px-2 py-1 font-mono text-[10px] active:cursor-grabbing ${
-                                  item.is_completed
-                                    ? 'border-[var(--border-hairline)] bg-[var(--bg-surface)]/80 text-[var(--ink-muted)] line-through'
-                                    : 'border-[var(--accent-peach)] bg-[var(--bg-surface)]/95 text-[var(--ink-primary)]'
+                                title="Drag edges to resize · Drag center to move · Click to edit"
+                                className={`absolute z-10 flex flex-col justify-between overflow-hidden rounded-lg border px-2 py-1 font-mono text-[10px] transition-colors ${
+                                  isActive
+                                    ? 'z-30 border-[var(--accent-gold)] bg-[var(--bg-surface)]'
+                                    : item.is_completed
+                                      ? 'border-[var(--border-hairline)] bg-[var(--bg-surface)]/80 text-[var(--ink-muted)] line-through'
+                                      : 'border-[var(--accent-peach)] bg-[var(--bg-surface)]/95 text-[var(--ink-primary)]'
                                 }`}
                               >
-                                <div className="flex items-center gap-1.5 min-w-0">
+                                <div className="flex min-w-0 items-center gap-1.5">
                                   <button
                                     type="button"
-                                    onClick={() => onToggleComplete(item)}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onToggleComplete(item);
+                                    }}
                                     aria-label="Toggle deadline completion"
                                     className={`h-2.5 w-2.5 shrink-0 rounded-full border ${
                                       item.is_completed
@@ -1016,19 +1527,15 @@ export const AgendaView = memo(function AgendaView({
                                   <span className="min-w-0 flex-1 truncate font-medium">
                                     {item.title}
                                   </span>
-                                  <span className="shrink-0 text-[9px] text-[var(--accent-peach)]">
-                                    {formatDurationLabel(mins)}
-                                  </span>
                                 </div>
-
-                                {/* Bottom resize handle */}
-                                <div
-                                  onPointerDown={(e) =>
-                                    startResizeDuration(e, item.id, mins)
-                                  }
-                                  title="Drag to resize duration"
-                                  className="h-1.5 w-full cursor-ns-resize rounded-b bg-[var(--accent-peach)]/30 hover:bg-[var(--accent-peach)]/70"
-                                />
+                                {heightPx >= 36 ? (
+                                  <span className="truncate text-[9px] text-[var(--accent-peach)]">
+                                    {formatTimeRange(
+                                      block.startMins,
+                                      block.durationMins
+                                    )}
+                                  </span>
+                                ) : null}
                               </div>
                             );
                           })}
@@ -1070,13 +1577,15 @@ export const AgendaView = memo(function AgendaView({
             <div className="mt-2 min-h-0 flex-1 space-y-1.5 overflow-y-auto">
               {unscheduledTasks.length === 0 ? (
                 <p className="py-6 text-center font-mono text-[11px] text-[var(--ink-muted)]">
-                  No unscheduled deadlines. Drag a calendar item here to unschedule it.
+                  No unscheduled deadlines. Drag a calendar item here to
+                  unschedule it.
                 </p>
               ) : (
                 unscheduledTasks.map((item) => (
                   <div
                     key={item.id}
                     draggable
+                    onClick={() => openEditDeadline(item)}
                     onDragStart={() => setDragItemId(item.id)}
                     onDragEnd={() => {
                       setDragItemId(null);
@@ -1093,7 +1602,7 @@ export const AgendaView = memo(function AgendaView({
           </div>
         </div>
       ) : (
-        /* Timeline View (Compact Rail or Timeline toggle) */
+        /* Timeline / Compact Rail View */
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto">
           <section>
             <h2 className="mb-2 font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">

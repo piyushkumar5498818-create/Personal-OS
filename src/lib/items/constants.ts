@@ -1,6 +1,6 @@
 import type { ItemType } from '@/lib/types/item';
 
-export type NavSection = 'quick' | 'agenda' | 'notes' | 'git';
+export type NavSection = 'quick' | 'agenda' | 'notes' | 'git' | 'git-inspector';
 
 export interface TypeMeta {
   type: ItemType;
@@ -51,10 +51,11 @@ export const NAV_SECTIONS: ReadonlyArray<{
   label: string;
   shortcut?: string;
 }> = [
-  { section: 'quick', label: 'Quick', shortcut: '1' },
+  { section: 'quick', label: 'Notes', shortcut: '1' },
   { section: 'agenda', label: 'Deadlines', shortcut: '2' },
-  { section: 'notes', label: 'Notes', shortcut: '3' },
+  { section: 'notes', label: 'Codebases', shortcut: '3' },
   { section: 'git', label: 'Git Sandbox', shortcut: 'G' },
+  { section: 'git-inspector', label: 'Git Inspector', shortcut: 'I' },
 ];
 
 export function defaultCaptureModeForSection(section: NavSection): ItemType {
@@ -66,6 +67,7 @@ export function defaultCaptureModeForSection(section: NavSection): ItemType {
     case 'agenda':
       return 'task';
     case 'git':
+    case 'git-inspector':
       return 'note';
   }
 }

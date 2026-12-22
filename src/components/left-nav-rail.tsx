@@ -4,6 +4,7 @@ import { memo } from 'react';
 import {
   Calendar,
   FileText,
+  FolderGit2,
   GitBranch,
   GripVertical,
   Pin,
@@ -37,6 +38,8 @@ function SectionIcon({ section }: { section: NavSection }) {
       return <FileText className={cls} />;
     case 'git':
       return <GitBranch className={cls} />;
+    case 'git-inspector':
+      return <FolderGit2 className={cls} />;
     case 'agenda':
       return <Calendar className={cls} />;
   }

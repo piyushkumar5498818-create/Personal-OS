@@ -1,18 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import {
+  THEME_MAP,
+  THEME_OPTIONS,
+  type ThemeMode,
+} from '@/lib/settings/themes';
 
-export type ThemeMode =
-  | 'evening'
-  | 'paper'
-  | 'aura'
-  | 'jellyfish'
-  | 'dracula'
-  | 'nord'
-  | 'tokyo-night'
-  | 'gruvbox'
-  | 'one-dark'
-  | 'catppuccin';
+export { THEME_OPTIONS, type ThemeMode };
 
 export type DensityMode = 'compact' | 'comfortable' | 'spacious';
 
@@ -66,74 +61,6 @@ export interface WorkspaceSettings {
   enableAutocomplete: boolean;
   shortcuts: ShortcutMap;
 }
-
-export const THEME_OPTIONS: ReadonlyArray<{
-  id: ThemeMode;
-  label: string;
-  subtitle: string;
-  swatches: [string, string, string];
-}> = [
-  {
-    id: 'evening',
-    label: 'Evening',
-    subtitle: 'Warm charcoal + sage',
-    swatches: ['#1B1815', '#5C6E4E', '#E8A87C'],
-  },
-  {
-    id: 'paper',
-    label: 'Paper',
-    subtitle: 'Warm notebook light',
-    swatches: ['#F6F2E9', '#5C6E4E', '#B36B3F'],
-  },
-  {
-    id: 'aura',
-    label: 'Aura',
-    subtitle: 'VS Code twilight mint',
-    swatches: ['#15141B', '#52D6A4', '#FFCA85'],
-  },
-  {
-    id: 'jellyfish',
-    label: 'Jellyfish',
-    subtitle: 'VS Code deep seafoam',
-    swatches: ['#131820', '#48C9B0', '#F2A679'],
-  },
-  {
-    id: 'dracula',
-    label: 'Dracula',
-    subtitle: 'Classic high-contrast dark',
-    swatches: ['#1E1F29', '#50FA7B', '#FF79C6'],
-  },
-  {
-    id: 'nord',
-    label: 'Nord',
-    subtitle: 'Arctic slate & frost',
-    swatches: ['#242933', '#88C0D0', '#D08770'],
-  },
-  {
-    id: 'tokyo-night',
-    label: 'Tokyo Night',
-    subtitle: 'Midnight indigo & cyan',
-    swatches: ['#16161E', '#7AA2F7', '#FF9E64'],
-  },
-  {
-    id: 'gruvbox',
-    label: 'Gruvbox',
-    subtitle: 'Retro warm earth',
-    swatches: ['#1D2021', '#98971A', '#FE8019'],
-  },
-  {
-    id: 'one-dark',
-    label: 'One Dark',
-    subtitle: 'Atom/VS Code balanced',
-    swatches: ['#1E222A', '#61AFEF', '#D19A66'],
-  },
-  {
-    id: 'catppuccin',
-    label: 'Catppuccin',
-    subtitle: 'Mocha pastel contrast',
-    swatches: ['#181825', '#A6E3A1', '#FAB387'],
-  },
-];
 
 export const DEFAULT_SETTINGS: WorkspaceSettings = {
   theme: 'evening',
@@ -359,6 +286,20 @@ function applyThemeToDom(theme: ThemeMode) {
     delete root.dataset.theme;
   } else {
     root.dataset.theme = theme;
+  }
+  const def = THEME_MAP[theme] ?? THEME_MAP.evening;
+  if (def) {
+    root.style.setProperty('--bg-canvas', def.vars.bgCanvas);
+    root.style.setProperty('--bg-surface', def.vars.bgSurface);
+    root.style.setProperty('--ink-primary', def.vars.inkPrimary);
+    root.style.setProperty('--ink-muted', def.vars.inkMuted);
+    root.style.setProperty('--border-hairline', def.vars.borderHairline);
+    root.style.setProperty('--accent-sage', def.vars.accentSage);
+    root.style.setProperty('--accent-peach', def.vars.accentPeach);
+    root.style.setProperty('--accent-gold', def.vars.accentGold);
+    root.style.setProperty('--accent-terracotta', def.vars.accentTerracotta);
+    root.style.setProperty('--on-accent', def.vars.onAccent);
+    root.style.colorScheme = def.isLight ? 'light' : 'dark';
   }
 }
 

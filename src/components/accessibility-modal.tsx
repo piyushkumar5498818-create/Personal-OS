@@ -47,6 +47,7 @@ export function AccessibilityModal({
   onImportBackup,
   onClose,
 }: AccessibilityModalProps) {
+  const [themeQuery, setThemeQuery] = useState('');
   const { mounted, closing } = useAnimatedPresence(open, 300);
   const backupInputRef = useRef<HTMLInputElement>(null);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
@@ -92,14 +93,30 @@ export function AccessibilityModal({
         </div>
 
         <div className="space-y-6 p-5">
-          {/* 10 VS Code-Inspired Themes */}
+          {/* 52 VS Code & Editorial Themes */}
           <section className="space-y-2.5">
-            <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
-              <Palette className="h-3.5 w-3.5 stroke-[1.5]" />
-              <span>Color Theme (with Syntax Highlighting)</span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
+                <Palette className="h-3.5 w-3.5 stroke-[1.5]" />
+                <span>Color Theme ({THEME_OPTIONS.length} themes)</span>
+              </div>
+              <input
+                type="text"
+                value={themeQuery}
+                onChange={(e) => setThemeQuery(e.target.value)}
+                placeholder="Filter themes..."
+                className="h-7 w-40 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 font-mono text-[11px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
+              />
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              {THEME_OPTIONS.map((opt) => {
+            <div className="grid max-h-56 grid-cols-2 gap-2 overflow-y-auto pr-1">
+              {THEME_OPTIONS.filter((opt) => {
+                const q = themeQuery.trim().toLowerCase();
+                if (!q) return true;
+                return (
+                  opt.label.toLowerCase().includes(q) ||
+                  opt.subtitle.toLowerCase().includes(q)
+                );
+              }).map((opt) => {
                 const active = settings.theme === opt.id;
                 return (
                   <button

@@ -1,9 +1,18 @@
 'use client';
 
-import { memo, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useMemo, useRef, useState } from 'react';
 import {
   Bold,
+  Check,
   CheckSquare,
+  ChevronDown,
+  ChevronRight,
+  Code2,
+  Copy,
+  Eye,
+  Folder as FolderIcon,
+  FolderInput,
+  FolderPlus,
   Heading,
   Italic,
   LayoutGrid,
@@ -14,17 +23,31 @@ import {
   Trash2,
 } from 'lucide-react';
 import { formatTimestamp } from '@/lib/items/constants';
-import type { Item } from '@/lib/types/item';
+import type { Folder, Item } from '@/lib/types/item';
 
 interface AppleNotesQuickProps {
   items: Item[];
+  notesFolders: Folder[];
+  codebaseFolders: Folder[];
   searchQuery: string;
-  onCreateQuickNote: (title: string, body: string) => string;
+  onCreateQuickNote: (
+    title: string,
+    body: string,
+    folderId: string | null
+  ) => string;
   onUpdateItem: (
     id: string,
-    patch: Partial<Pick<Item, 'title' | 'body' | 'is_completed'>>
+    patch: Partial<Pick<Item, 'title' | 'body' | 'folder_id' | 'is_completed'>>
   ) => void;
   onDeleteItem: (item: Item) => void;
+  onCreateNotesFolder: (name: string, parentId: string | null) => void;
+  onDeleteNotesFolder: (folderId: string) => void;
+  onInsertToCodebases: (input: {
+    mode: 'note' | 'folder';
+    note?: Item;
+    sourceFolderId?: string | null;
+    targetCodebaseFolderId: string | null;
+  }) => { foldersCreated: number; notesCreated: number };
 }
 
 const PINNED_STORAGE_KEY = 'knowted:pinned-quick-v1';
@@ -48,30 +71,280 @@ function savePinnedIds(ids: Set<string>) {
   }
 }
 
+function detectCodeLanguageFromPaste(text: string): string | null {
+  const trimmed = text.trim();
+  if (trimmed.length < 18 || trimmed.startsWith('```')) return null;
+  if (/#include\s*<|using\s+namespace\s+std|std::cout|int\s+main\s*\(/.test(trimmed)) {
+    return trimmed.includes('iostream') || trimmed.includes('std::') ? 'cpp' : 'c';
+  }
+  if (/^\s*(def\s+\w+\(|import\s+\w+|from\s+\w+\s+import|print\s*\()/m.test(trimmed)) {
+    return 'python';
+  }
+  if (/<!DOCTYPE\s+html|<html[\s>]|<div[\s>]/i.test(trimmed)) {
+    return 'html';
+  }
+  if (/^\s*(function\s+\w+|const\s+\w+\s*=|console\.log\()/m.test(trimmed)) {
+    return 'javascript';
+  }
+  return null;
+}
+
+function looksLikeRawCode(text: string): boolean {
+  return detectCodeLanguageFromPaste(text) !== null;
+}
+
+function collectDescendantIds(
+  rootId: string,
+  folders: Folder[]
+): Set<string> {
+  const set = new Set<string>([rootId]);
+  let added = true;
+  while (added) {
+    added = false;
+    for (const f of folders) {
+      if (f.parent_id && set.has(f.parent_id) && !set.has(f.id)) {
+        set.add(f.id);
+        added = true;
+      }
+    }
+  }
+  return set;
+}
+
+function renderInlineFormatted(text: string) {
+  const tokens = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g);
+  return tokens.map((tok, i) => {
+    if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
+      return (
+        <strong key={i} className="font-semibold text-[var(--ink-primary)]">
+          {tok.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (tok.startsWith('*') && tok.endsWith('*') && tok.length > 2) {
+      return (
+        <em key={i} className="italic">
+          {tok.slice(1, -1)}
+        </em>
+      );
+    }
+    if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
+      return (
+        <code
+          key={i}
+          className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--accent-peach)]"
+        >
+          {tok.slice(1, -1)}
+        </code>
+      );
+    }
+    return <Fragment key={i}>{tok}</Fragment>;
+  });
+}
+
+function CleanAppleNoteBody({
+  body,
+  onToggleChecklist,
+}: {
+  body: string;
+  onToggleChecklist: (lineIndex: number) => void;
+}) {
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+
+  if (!body.trim()) {
+    return (
+      <p className="text-sm text-[var(--ink-muted)]">
+        Empty note. Switch to Edit or paste code from any compiler.
+      </p>
+    );
+  }
+
+  // If entire pasted note is raw code without fences, show as clean Apple Notes code block
+  const effectiveBody =
+    !body.includes('```') && looksLikeRawCode(body)
+      ? `\`\`\`${detectCodeLanguageFromPaste(body) ?? 'code'}\n${body.trim()}\n\`\`\``
+      : body;
+
+  const segments = effectiveBody.split(/(```[\s\S]*?```)/g);
+  const segStartLines = segments.reduce<number[]>((acc, _, idx) => {
+    if (idx === 0) return [0];
+    const prevLines = segments[idx - 1].split(/\r?\n/).length - 1;
+    return [...acc, acc[idx - 1] + prevLines];
+  }, []);
+
+  return (
+    <div className="space-y-2.5 text-sm leading-relaxed text-[var(--ink-primary)]">
+      {segments.map((seg, segIdx) => {
+        if (seg.startsWith('```') && seg.endsWith('```')) {
+          const inner = seg.slice(3, -3);
+          const nl = inner.indexOf('\n');
+          const lang = nl >= 0 ? inner.slice(0, nl).trim() : 'code';
+          const code = nl >= 0 ? inner.slice(nl + 1).trimEnd() : inner.trim();
+          return (
+            <div
+              key={segIdx}
+              className="overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+            >
+              <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
+                <span>{lang || 'code'}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(code);
+                    setCopiedIdx(segIdx);
+                    window.setTimeout(() => setCopiedIdx(null), 1500);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)]"
+                >
+                  {copiedIdx === segIdx ? (
+                    <>
+                      <Check className="h-3 w-3 text-[var(--accent-sage)]" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed text-[var(--ink-primary)]">
+                <code>{code}</code>
+              </pre>
+            </div>
+          );
+        }
+
+        const lines = seg.split(/\r?\n/);
+        const baseLineIdx = segStartLines[segIdx] ?? 0;
+        return (
+          <div key={segIdx} className="space-y-1.5">
+            {lines.map((rawLine, i) => {
+              const lineIdx = baseLineIdx + i;
+              const line = rawLine.trim();
+              if (!line) return <div key={i} className="h-1.5" />;
+
+              const hMatch = line.match(/^(#{1,3})\s+(.+)$/);
+              if (hMatch) {
+                return (
+                  <p
+                    key={i}
+                    className="pt-1 font-serif text-base font-semibold text-[var(--ink-primary)]"
+                  >
+                    {renderInlineFormatted(hMatch[2])}
+                  </p>
+                );
+              }
+
+              if (/^\s*-\s*\[(?: |x|X)\]/.test(rawLine)) {
+                const checked = /^\s*-\s*\[x\]/i.test(rawLine);
+                const label = rawLine
+                  .replace(/^\s*-\s*\[(?: |x|X)\]\s*/, '')
+                  .trim();
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => onToggleChecklist(lineIdx)}
+                    className="flex w-full items-center gap-2 text-left text-sm"
+                  >
+                    {checked ? (
+                      <CheckSquare className="h-4 w-4 shrink-0 text-[var(--accent-sage)]" />
+                    ) : (
+                      <Square className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
+                    )}
+                    <span
+                      className={
+                        checked
+                          ? 'text-[var(--ink-muted)] line-through'
+                          : 'text-[var(--ink-primary)]'
+                      }
+                    >
+                      {label || 'Empty item'}
+                    </span>
+                  </button>
+                );
+              }
+
+              const bMatch = line.match(/^[-*]\s+(.+)$/);
+              if (bMatch) {
+                return (
+                  <div key={i} className="flex items-start gap-2 pl-1">
+                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-peach)]" />
+                    <span>{renderInlineFormatted(bMatch[1])}</span>
+                  </div>
+                );
+              }
+
+              return <p key={i}>{renderInlineFormatted(line)}</p>;
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export const AppleNotesQuick = memo(function AppleNotesQuick({
   items,
+  notesFolders,
+  codebaseFolders,
   searchQuery,
   onCreateQuickNote,
   onUpdateItem,
   onDeleteItem,
+  onCreateNotesFolder,
+  onDeleteNotesFolder,
+  onInsertToCodebases,
 }: AppleNotesQuickProps) {
   const [viewMode, setViewMode] = useState<'split' | 'gallery'>('split');
+  const [editorMode, setEditorMode] = useState<'edit' | 'clean'>('edit');
+  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [newFolderParentId, setNewFolderParentId] = useState<
+    string | null | undefined
+  >(undefined);
+  const [newFolderName, setNewFolderName] = useState('');
+
   const [selectedId, setSelectedId] = useState<string | null>(
     () => items[0]?.id ?? null
   );
   const [pinnedIds, setPinnedIds] = useState<Set<string>>(() =>
     loadPinnedIds()
   );
+
+  // Insert to Codebases modal/bar state
+  const [insertOpen, setInsertOpen] = useState(false);
+  const [insertSourceMode, setInsertSourceMode] = useState<'note' | 'folder'>(
+    'note'
+  );
+  const [targetCodebaseFolderId, setTargetCodebaseFolderId] = useState<
+    string | null
+  >(null);
+  const [insertNotice, setInsertNotice] = useState<string | null>(null);
+
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const q = searchQuery.trim().toLowerCase();
+
   const filtered = useMemo(() => {
-    if (!q) return items;
-    return items.filter(
-      (it) =>
+    const allowedFolderIds = selectedFolderId
+      ? collectDescendantIds(selectedFolderId, notesFolders)
+      : null;
+
+    return items.filter((it) => {
+      if (allowedFolderIds && (!it.folder_id || !allowedFolderIds.has(it.folder_id))) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         it.title.toLowerCase().includes(q) || it.body.toLowerCase().includes(q)
-    );
-  }, [items, q]);
+      );
+    });
+  }, [items, selectedFolderId, notesFolders, q]);
 
   const pinnedNotes = useMemo(
     () => filtered.filter((it) => pinnedIds.has(it.id)),
@@ -96,13 +369,27 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
   }
 
   function handleCreateNew() {
-    const newId = onCreateQuickNote('Untitled Note', '');
+    const newId = onCreateQuickNote('Untitled Note', '', selectedFolderId);
     setSelectedId(newId);
+    setEditorMode('edit');
     if (viewMode === 'gallery') setViewMode('split');
+  }
+
+  function handleCreateFolderSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = newFolderName.trim();
+    if (!trimmed || newFolderParentId === undefined) return;
+    onCreateNotesFolder(trimmed, newFolderParentId);
+    if (newFolderParentId) {
+      setExpandedFolders((prev) => new Set([...prev, newFolderParentId]));
+    }
+    setNewFolderName('');
+    setNewFolderParentId(undefined);
   }
 
   function insertFormat(prefix: string, suffix = '') {
     if (!activeNote || !textareaRef.current) return;
+    setEditorMode('edit');
     const el = textareaRef.current;
     const start = el.selectionStart;
     const end = el.selectionEnd;
@@ -118,6 +405,26 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
     });
   }
 
+  function handlePasteCodeAware(e: React.ClipboardEvent<HTMLTextAreaElement>) {
+    if (!activeNote) return;
+    const pasted = e.clipboardData.getData('text/plain');
+    if (!pasted) return;
+    const detectedLang = detectCodeLanguageFromPaste(pasted);
+    if (!detectedLang) return;
+
+    // Wrap pasted online-compiler code cleanly in a fenced code block
+    e.preventDefault();
+    const el = e.currentTarget;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    const body = activeNote.body || '';
+    const prefix = start > 0 && body[start - 1] !== '\n' ? '\n' : '';
+    const wrapped = `${prefix}\`\`\`${detectedLang}\n${pasted.trimEnd()}\n\`\`\`\n`;
+    const nextBody = body.slice(0, start) + wrapped + body.slice(end);
+    onUpdateItem(activeNote.id, { body: nextBody });
+    setEditorMode('clean');
+  }
+
   function toggleChecklistLine(lineIndex: number) {
     if (!activeNote) return;
     const lines = (activeNote.body || '').split(/\r?\n/);
@@ -131,13 +438,101 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
     onUpdateItem(activeNote.id, { body: lines.join('\n') });
   }
 
-  const checklistLines = useMemo(() => {
-    if (!activeNote?.body) return [];
-    return activeNote.body
-      .split(/\r?\n/)
-      .map((line, index) => ({ line, index }))
-      .filter((entry) => /^\s*-\s*\[(?: |x|X)\]/.test(entry.line));
-  }, [activeNote?.body]);
+  function handleRunInsertToCodebases() {
+    if (insertSourceMode === 'note' && !activeNote) return;
+    const result = onInsertToCodebases({
+      mode: insertSourceMode,
+      note: activeNote ?? undefined,
+      sourceFolderId: selectedFolderId,
+      targetCodebaseFolderId,
+    });
+    setInsertOpen(false);
+    setInsertNotice(
+      `Inserted ${result.notesCreated} note${result.notesCreated === 1 ? '' : 's'}${
+        result.foldersCreated > 0 ? ` & ${result.foldersCreated} folder(s)` : ''
+      } into Codebases`
+    );
+    window.setTimeout(() => setInsertNotice(null), 3500);
+  }
+
+  function renderFolderBranch(parentId: string | null, depth = 0) {
+    const children = notesFolders
+      .filter((f) => f.parent_id === parentId)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    if (children.length === 0) return null;
+
+    return children.map((folder) => {
+      const hasKids = notesFolders.some((f) => f.parent_id === folder.id);
+      const isExpanded = expandedFolders.has(folder.id);
+      const isSelected = selectedFolderId === folder.id;
+      const count = items.filter((i) => i.folder_id === folder.id).length;
+
+      return (
+        <div key={folder.id}>
+          <div
+            style={{ paddingLeft: `${depth * 12 + 6}px` }}
+            className={`group flex items-center gap-1 rounded-lg pr-1.5 py-1 text-xs transition-colors ${
+              isSelected
+                ? 'bg-[var(--accent-sage)]/15 text-[var(--accent-sage)]'
+                : 'text-[var(--ink-primary)] hover:bg-[var(--bg-surface)]'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() =>
+                setExpandedFolders((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(folder.id)) next.delete(folder.id);
+                  else next.add(folder.id);
+                  return next;
+                })
+              }
+              className="inline-flex h-4 w-4 shrink-0 items-center justify-center text-[var(--ink-muted)]"
+            >
+              {hasKids ? (
+                isExpanded ? (
+                  <ChevronDown className="h-3 w-3" />
+                ) : (
+                  <ChevronRight className="h-3 w-3" />
+                )
+              ) : null}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedFolderId(folder.id)}
+              className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+            >
+              <FolderIcon className="h-3.5 w-3.5 shrink-0 text-[var(--accent-gold)]" />
+              <span className="truncate">{folder.name}</span>
+            </button>
+            <span className="font-mono text-[10px] text-[var(--ink-muted)]">
+              {count}
+            </span>
+            <button
+              type="button"
+              onClick={() => setNewFolderParentId(folder.id)}
+              title="Add subfolder"
+              className="hidden h-5 w-5 items-center justify-center rounded text-[var(--ink-muted)] hover:text-[var(--accent-sage)] group-hover:inline-flex"
+            >
+              <FolderPlus className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (selectedFolderId === folder.id) setSelectedFolderId(null);
+                onDeleteNotesFolder(folder.id);
+              }}
+              title="Delete folder"
+              className="hidden h-5 w-5 items-center justify-center rounded text-[var(--ink-muted)] hover:text-[var(--accent-terracotta)] group-hover:inline-flex"
+            >
+              <Trash2 className="h-3 w-3" />
+            </button>
+          </div>
+          {isExpanded ? renderFolderBranch(folder.id, depth + 1) : null}
+        </div>
+      );
+    });
+  }
 
   function renderNoteCard(item: Item) {
     const isSelected = activeNote?.id === item.id;
@@ -145,8 +540,8 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
     const snippet =
       item.body
         .split(/\r?\n/)
-        .find((l) => l.trim().length > 0)
-        ?.trim() || 'No additional text';
+        .find((l) => l.trim().length > 0 && !l.trim().startsWith('```'))
+        ?.trim() || 'Code / Empty note';
 
     return (
       <button
@@ -191,14 +586,34 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2.5">
           <div className="flex items-center gap-2.5">
             <span className="font-serif text-base font-medium text-[var(--ink-primary)]">
-              Quick Notes
+              Notes
             </span>
             <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
               {filtered.length}
             </span>
+            {insertNotice ? (
+              <span className="pos-flow-in rounded-full bg-[var(--accent-sage)]/15 px-2.5 py-0.5 font-mono text-[10px] text-[var(--accent-sage)]">
+                {insertNotice}
+              </span>
+            ) : null}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setInsertSourceMode(
+                  selectedFolderId ? 'folder' : 'note'
+                );
+                setInsertOpen((prev) => !prev);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 font-mono text-[11px] text-[var(--ink-primary)] hover:border-[var(--accent-peach)] hover:text-[var(--accent-peach)]"
+              title="Insert active note or folder structure into Codebases"
+            >
+              <FolderInput className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-peach)]" />
+              <span>Insert to Codebases</span>
+            </button>
+
             <div className="flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[10px]">
               <button
                 type="button"
@@ -237,11 +652,77 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
           </div>
         </div>
 
+        {/* Insert to Codebases Picker Drawer */}
+        {insertOpen ? (
+          <div className="pos-flow-in flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/70 px-4 py-2.5 font-mono text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] text-[var(--ink-muted)]">Source:</span>
+              <button
+                type="button"
+                onClick={() => setInsertSourceMode('note')}
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] ${
+                  insertSourceMode === 'note'
+                    ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]'
+                }`}
+              >
+                Active Note
+              </button>
+              <button
+                type="button"
+                onClick={() => setInsertSourceMode('folder')}
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] ${
+                  insertSourceMode === 'folder'
+                    ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]'
+                }`}
+              >
+                {selectedFolderId ? 'Selected Folder Tree' : 'All Notes & Folders'}
+              </button>
+
+              <span className="ml-2 text-[11px] text-[var(--ink-muted)]">
+                Target Directory in Codebases:
+              </span>
+              <select
+                value={targetCodebaseFolderId ?? ''}
+                onChange={(e) =>
+                  setTargetCodebaseFolderId(e.target.value || null)
+                }
+                className="h-7 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-[11px] text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
+              >
+                <option value="">Root Directory (Codebases)</option>
+                {codebaseFolders.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleRunInsertToCodebases}
+                className="rounded-full bg-[var(--accent-peach)] px-3 py-1 text-[11px] font-medium text-[#1B1815]"
+              >
+                Insert Now
+              </button>
+              <button
+                type="button"
+                onClick={() => setInsertOpen(false)}
+                className="rounded-full border border-[var(--border-hairline)] px-2.5 py-1 text-[11px] text-[var(--ink-muted)]"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         {viewMode === 'gallery' ? (
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
             {filtered.length === 0 ? (
               <p className="py-12 text-center font-mono text-xs text-[var(--ink-muted)]">
-                No quick notes yet. Click New Note to start writing.
+                No notes yet. Click New Note to start writing or pasting code.
               </p>
             ) : (
               <div className="space-y-4">
@@ -270,39 +751,102 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-            {/* Left Apple Notes List */}
-            <div className="w-full shrink-0 overflow-y-auto border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/30 p-2 md:w-64 md:border-b-0 md:border-r">
-              {filtered.length === 0 ? (
-                <p className="px-2 py-8 text-center font-mono text-xs text-[var(--ink-muted)]">
-                  No quick notes yet.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {pinnedNotes.length > 0 ? (
-                    <div className="space-y-1">
-                      <p className="px-2 font-mono text-[10px] uppercase tracking-wider text-[var(--accent-gold)]">
-                        Pinned
-                      </p>
-                      {pinnedNotes.map(renderNoteCard)}
-                    </div>
-                  ) : null}
-                  <div className="space-y-1">
-                    {pinnedNotes.length > 0 ? (
-                      <p className="px-2 font-mono text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
-                        Notes
-                      </p>
-                    ) : null}
-                    {regularNotes.map(renderNoteCard)}
-                  </div>
+            {/* Left Apple Notes Folders + Notes List */}
+            <div className="flex w-full shrink-0 flex-col border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/30 md:w-72 md:border-b-0 md:border-r">
+              {/* Folders & Subfolders Tree */}
+              <div className="border-b border-[var(--border-hairline)] p-2">
+                <div className="mb-1 flex items-center justify-between px-1.5">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
+                    Folders
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setNewFolderParentId(null)}
+                    title="New Folder"
+                    className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-sage)]"
+                  >
+                    <FolderPlus className="h-3 w-3" />
+                    <span>Folder</span>
+                  </button>
                 </div>
-              )}
+
+                {newFolderParentId !== undefined ? (
+                  <form
+                    onSubmit={handleCreateFolderSubmit}
+                    className="mb-1.5 flex items-center gap-1 px-1"
+                  >
+                    <input
+                      type="text"
+                      autoFocus
+                      value={newFolderName}
+                      onChange={(e) => setNewFolderName(e.target.value)}
+                      placeholder={
+                        newFolderParentId ? 'Subfolder name...' : 'Folder name...'
+                      }
+                      className="h-7 min-w-0 flex-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--ink-primary)] focus:border-[var(--accent-sage)] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-full bg-[var(--accent-sage)] px-2 py-1 font-mono text-[10px] text-[var(--on-accent)]"
+                    >
+                      Add
+                    </button>
+                  </form>
+                ) : null}
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedFolderId(null)}
+                  className={`flex w-full items-center justify-between rounded-lg px-2 py-1 text-left text-xs ${
+                    selectedFolderId === null
+                      ? 'bg-[var(--accent-sage)]/15 text-[var(--accent-sage)]'
+                      : 'text-[var(--ink-primary)] hover:bg-[var(--bg-surface)]'
+                  }`}
+                >
+                  <span>All Notes</span>
+                  <span className="font-mono text-[10px] text-[var(--ink-muted)]">
+                    {items.length}
+                  </span>
+                </button>
+                <div className="mt-0.5 max-h-36 space-y-0.5 overflow-y-auto">
+                  {renderFolderBranch(null)}
+                </div>
+              </div>
+
+              {/* Notes List */}
+              <div className="min-h-0 flex-1 overflow-y-auto p-2">
+                {filtered.length === 0 ? (
+                  <p className="px-2 py-8 text-center font-mono text-xs text-[var(--ink-muted)]">
+                    No notes in this folder yet.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {pinnedNotes.length > 0 ? (
+                      <div className="space-y-1">
+                        <p className="px-2 font-mono text-[10px] uppercase tracking-wider text-[var(--accent-gold)]">
+                          Pinned
+                        </p>
+                        {pinnedNotes.map(renderNoteCard)}
+                      </div>
+                    ) : null}
+                    <div className="space-y-1">
+                      {pinnedNotes.length > 0 ? (
+                        <p className="px-2 font-mono text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
+                          Notes
+                        </p>
+                      ) : null}
+                      {regularNotes.map(renderNoteCard)}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
-            {/* Right Apple Notes Editor */}
+            {/* Right Apple Notes Editor + Clean Code View */}
             {activeNote ? (
               <div className="flex min-h-0 flex-1 flex-col">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-4 py-2">
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
                     <button
                       type="button"
                       onClick={() => insertFormat('## ')}
@@ -329,6 +873,14 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
                     </button>
                     <button
                       type="button"
+                      onClick={() => insertFormat('\n```cpp\n', '\n```\n')}
+                      title="Code block"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]"
+                    >
+                      <Code2 className="h-3.5 w-3.5 stroke-[1.5]" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => insertFormat('\n- [ ] ')}
                       title="Add checklist item"
                       className="inline-flex h-7 items-center gap-1 rounded-lg border border-transparent px-2 font-mono text-[11px] text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--accent-sage)]"
@@ -339,6 +891,32 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
                   </div>
 
                   <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-0.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 font-mono text-[10px]">
+                      <button
+                        type="button"
+                        onClick={() => setEditorMode('edit')}
+                        className={`rounded-full px-2 py-0.5 ${
+                          editorMode === 'edit'
+                            ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                            : 'text-[var(--ink-muted)]'
+                        }`}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditorMode('clean')}
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 ${
+                          editorMode === 'clean'
+                            ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                            : 'text-[var(--ink-muted)]'
+                        }`}
+                      >
+                        <Eye className="h-3 w-3" />
+                        <span>Clean View</span>
+                      </button>
+                    </div>
+
                     <button
                       type="button"
                       onClick={() => togglePin(activeNote.id)}
@@ -384,49 +962,25 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
                     className="mt-1 bg-transparent font-serif text-xl font-medium text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
                   />
 
-                  {checklistLines.length > 0 ? (
-                    <div className="mt-3 space-y-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/40 p-2.5">
-                      {checklistLines.map(({ line, index }) => {
-                        const checked = /^\s*-\s*\[x\]/i.test(line);
-                        const label = line
-                          .replace(/^\s*-\s*\[(?: |x|X)\]\s*/, '')
-                          .trim();
-                        return (
-                          <button
-                            key={index}
-                            type="button"
-                            onClick={() => toggleChecklistLine(index)}
-                            className="flex w-full items-center gap-2 text-left text-xs"
-                          >
-                            {checked ? (
-                              <CheckSquare className="h-3.5 w-3.5 shrink-0 text-[var(--accent-sage)]" />
-                            ) : (
-                              <Square className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-                            )}
-                            <span
-                              className={
-                                checked
-                                  ? 'text-[var(--ink-muted)] line-through'
-                                  : 'text-[var(--ink-primary)]'
-                              }
-                            >
-                              {label || 'Empty item'}
-                            </span>
-                          </button>
-                        );
-                      })}
+                  {editorMode === 'clean' ? (
+                    <div className="mt-3">
+                      <CleanAppleNoteBody
+                        body={activeNote.body}
+                        onToggleChecklist={toggleChecklistLine}
+                      />
                     </div>
-                  ) : null}
-
-                  <textarea
-                    ref={textareaRef}
-                    value={activeNote.body}
-                    onChange={(e) =>
-                      onUpdateItem(activeNote.id, { body: e.target.value })
-                    }
-                    placeholder="Start writing..."
-                    className="mt-3 min-h-[220px] flex-1 resize-none bg-transparent text-sm leading-relaxed text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
-                  />
+                  ) : (
+                    <textarea
+                      ref={textareaRef}
+                      value={activeNote.body}
+                      onChange={(e) =>
+                        onUpdateItem(activeNote.id, { body: e.target.value })
+                      }
+                      onPaste={handlePasteCodeAware}
+                      placeholder="Write notes or paste code directly from any online compiler..."
+                      className="mt-3 min-h-[240px] flex-1 resize-none bg-transparent text-sm leading-relaxed text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+                    />
+                  )}
                 </div>
               </div>
             ) : (

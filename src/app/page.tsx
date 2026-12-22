@@ -10,6 +10,7 @@ import {
   CloudOff,
   Command,
   FileText,
+  FolderGit2,
   GitBranch,
   GripVertical,
   ListChecks,
@@ -109,6 +110,8 @@ function MobileNavIcon({ section }: { section: NavSection }) {
       return <FileText className={cls} />;
     case 'git':
       return <GitBranch className={cls} />;
+    case 'git-inspector':
+      return <FolderGit2 className={cls} />;
     case 'agenda':
       return <Calendar className={cls} />;
   }
@@ -501,17 +504,122 @@ export default function HomePage() {
     return nextTask.id;
   }
 
-  function handleCreateQuickNoteDirect(title: string, body: string): string {
+  function handleCreateQuickNoteDirect(
+    title: string,
+    body: string,
+    folderId: string | null
+  ): string {
     const nextQuick = buildOptimisticItem({
       type: 'quick',
       title,
       body,
-      folder_id: null,
+      folder_id: folderId,
       user_id: user?.id ?? null,
     });
     setItems((prev) => [nextQuick, ...prev]);
     void persistItem(nextQuick).then(() => triggerPush());
     return nextQuick.id;
+  }
+
+  function handleInsertNotesToCodebases(input: {
+    mode: 'note' | 'folder';
+    note?: Item;
+    sourceFolderId?: string | null;
+    targetCodebaseFolderId: string | null;
+  }): { foldersCreated: number; notesCreated: number } {
+    const newFolders: Folder[] = [];
+    const newNotes: Item[] = [];
+
+    if (input.mode === 'note' && input.note) {
+      const copied = buildOptimisticItem({
+        type: 'note',
+        title: input.note.title || 'Untitled Note',
+        body: input.note.body || '',
+        folder_id: input.targetCodebaseFolderId,
+        user_id: user?.id ?? null,
+      });
+      newNotes.push(copied);
+    } else {
+      const notesFolders = folders.filter((f) => f.section === 'checklists');
+      const folderIdMap = new Map<string, string>();
+
+      const queue: Array<{ srcParentId: string | null; dstParentId: string | null }> = [
+        {
+          srcParentId: input.sourceFolderId ?? null,
+          dstParentId: input.targetCodebaseFolderId,
+        },
+      ];
+
+      // If a specific folder was selected, recreate that root folder first
+      if (input.sourceFolderId) {
+        const rootSrc = notesFolders.find((f) => f.id === input.sourceFolderId);
+        if (rootSrc) {
+          const clonedRoot = buildOptimisticFolder({
+            section: 'notes',
+            name: rootSrc.name,
+            parent_id: input.targetCodebaseFolderId,
+            user_id: user?.id ?? null,
+          });
+          newFolders.push(clonedRoot);
+          folderIdMap.set(rootSrc.id, clonedRoot.id);
+          queue[0] = { srcParentId: rootSrc.id, dstParentId: clonedRoot.id };
+        }
+      }
+
+      while (queue.length > 0) {
+        const current = queue.shift();
+        if (!current) break;
+        const children = notesFolders.filter(
+          (f) => f.parent_id === current.srcParentId
+        );
+        for (const child of children) {
+          const cloned = buildOptimisticFolder({
+            section: 'notes',
+            name: child.name,
+            parent_id: current.dstParentId,
+            user_id: user?.id ?? null,
+          });
+          newFolders.push(cloned);
+          folderIdMap.set(child.id, cloned.id);
+          queue.push({ srcParentId: child.id, dstParentId: cloned.id });
+        }
+      }
+
+      const relevantNotes = items.filter((it) => {
+        if (it.type !== 'quick') return false;
+        if (!input.sourceFolderId) return true;
+        return (
+          it.folder_id === input.sourceFolderId ||
+          (it.folder_id ? folderIdMap.has(it.folder_id) : false)
+        );
+      });
+
+      for (const n of relevantNotes) {
+        const mappedFolder = n.folder_id
+          ? folderIdMap.get(n.folder_id) ?? input.targetCodebaseFolderId
+          : input.targetCodebaseFolderId;
+        newNotes.push(
+          buildOptimisticItem({
+            type: 'note',
+            title: n.title || 'Untitled Note',
+            body: n.body || '',
+            folder_id: mappedFolder,
+            user_id: user?.id ?? null,
+          })
+        );
+      }
+    }
+
+    if (newFolders.length > 0) {
+      setFolders((prev) => [...prev, ...newFolders]);
+    }
+    if (newNotes.length > 0) {
+      setItems((prev) => [...newNotes, ...prev]);
+    }
+    void persistFoldersAndItemsBulk(newFolders, newNotes).then(() =>
+      triggerPush()
+    );
+    return { foldersCreated: newFolders.length, notesCreated: newNotes.length };
   }
 
   function handleCreateNote(folderId: string | null): Item {
@@ -839,6 +947,7 @@ export default function HomePage() {
       quick: quickCount,
       notes: noteCount,
       git: 0,
+      'git-inspector': 0,
       agenda: agendaCount,
     } satisfies Record<NavSection, number>;
   }, [items, calendarEvents]);
@@ -1431,46 +1540,11 @@ export default function HomePage() {
           onDrop={() => handleSwapMainPane('center')}
           className="flex min-w-0 flex-1 flex-col [contain:layout_style]"
         >
-          {/* Desktop Quick Capture header (for Quick Notes); Mobile Bottom Thumb-Zone Nav */}
-          <section
-            style={{ padding: activeSection === 'quick' ? 'var(--space-panel)' : undefined }}
-            className={`order-2 shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:order-1 md:border-t-0 md:border-b ${
-              activeSection !== 'quick' ? 'md:hidden' : ''
-            }`}
-          >
-            {activeSection === 'quick' ? (
-              <>
-                <div className="mb-3 hidden items-baseline justify-between md:flex">
-                  <h1 className="font-serif text-xl font-medium tracking-tight text-[var(--ink-primary)]">
-                    Quick Notes
-                  </h1>
-                  <span className="font-mono text-[11px] text-[var(--ink-muted)]">
-                    {quickList.length} captures
-                  </span>
-                </div>
-
-                <QuickCaptureBar
-                  inputRef={captureInputRef}
-                  value={captureText}
-                  mode={captureMode}
-                  dueAt={captureDueAt}
-                  syncToGcal={captureSyncGcal}
-                  onValueChange={setCaptureText}
-                  onModeChange={setCaptureMode}
-                  onDueAtChange={setCaptureDueAt}
-                  onSyncToGcalChange={setCaptureSyncGcal}
-                  onSubmit={handleCreateQuickItem}
-                  compact
-                />
-              </>
-            ) : null}
-
-            {/* Mobile (<768px) Thumb-Zone 4-Section Navigation */}
+          {/* Mobile (<768px) Bottom Thumb-Zone 5-Section Navigation */}
+          <section className="order-2 shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:hidden">
             <nav
               aria-label="Mobile sections"
-              className={`grid grid-cols-5 gap-1 md:hidden ${
-                activeSection === 'quick' ? 'mt-2.5' : ''
-              }`}
+              className="grid grid-cols-5 gap-1"
             >
               {NAV_SECTIONS.map((nav) => {
                 const isActive = activeSection === nav.section;
@@ -1531,12 +1605,14 @@ export default function HomePage() {
               key={activeSection}
               paneName={
                 activeSection === 'notes'
-                  ? 'Notes Workspace'
+                  ? 'Codebases Workspace'
                   : activeSection === 'quick'
-                    ? 'Quick Notes'
+                    ? 'Notes'
                     : activeSection === 'git'
                       ? 'Git Sandbox'
-                      : 'Deadlines'
+                      : activeSection === 'git-inspector'
+                        ? 'Git Inspector'
+                        : 'Deadlines'
               }
             >
             <div key={activeSection} className="pos-flow-in h-full min-h-0">
@@ -1596,14 +1672,23 @@ export default function HomePage() {
               ) : (
                 <AppleNotesQuick
                   items={quickList}
+                  notesFolders={folders.filter((f) => f.section === 'checklists')}
+                  codebaseFolders={folders.filter((f) => f.section === 'notes')}
                   searchQuery={searchQuery}
                   onCreateQuickNote={handleCreateQuickNoteDirect}
                   onUpdateItem={handleUpdateItem}
                   onDeleteItem={handleSoftDelete}
+                  onCreateNotesFolder={(name, parentId) =>
+                    handleCreateFolder('checklists', name, parentId)
+                  }
+                  onDeleteNotesFolder={handleDeleteFolder}
+                  onInsertToCodebases={handleInsertNotesToCodebases}
                 />
               )
             ) : activeSection === 'git' ? (
-              <GitWorkspace />
+              <GitWorkspace mode="sandbox" />
+            ) : activeSection === 'git-inspector' ? (
+              <GitWorkspace mode="inspector" />
             ) : (
               <div
                 style={{ padding: 'var(--space-panel)' }}

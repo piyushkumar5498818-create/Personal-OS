@@ -370,3 +370,162 @@ export function buildCommitGraphLayout(
     laneCount: Math.max(1, maxLane + 1),
   };
 }
+
+export function parseGitHubSlug(raw: string): { owner: string; repo: string } | null {
+  const trimmed = raw.trim().replace(/\.git$/i, '').replace(/\/+$/, '');
+  const urlMatch = trimmed.match(/github\.com\/([^/\s]+)\/([^/\s]+)/i);
+  if (urlMatch) {
+    return { owner: urlMatch[1], repo: urlMatch[2] };
+  }
+  const slugMatch = trimmed.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
+  if (slugMatch && !trimmed.startsWith('/')) {
+    return { owner: slugMatch[1], repo: slugMatch[2] };
+  }
+  return null;
+}
+
+/**
+ * Fetches full commit history, contributors, branches, languages, and file tree
+ * from a public GitHub repository so Git Inspector works even on cloud/Vercel.
+ */
+export async function inspectGitHubRepo(
+  rawInput: string
+): Promise<GitRepoAnalytics> {
+  const parsed = parseGitHubSlug(rawInput);
+  if (!parsed) {
+    throw new Error('Enter a valid GitHub URL or owner/repo (e.g. vercel/next.js).');
+  }
+
+  const base = `https://api.github.com/repos/${parsed.owner}/${parsed.repo}`;
+  const repoRes = await fetch(base);
+  if (!repoRes.ok) {
+    throw new Error(
+      repoRes.status === 404
+        ? `GitHub repository "${parsed.owner}/${parsed.repo}" not found (or private).`
+        : `GitHub API error (HTTP ${repoRes.status}).`
+    );
+  }
+  const repoMeta = (await repoRes.json()) as {
+    name?: string;
+    full_name?: string;
+    default_branch?: string;
+    size?: number;
+  };
+  const defaultBranch = repoMeta.default_branch || 'main';
+
+  const [commitsRes, branchesRes, langsRes, treeRes] = await Promise.all([
+    fetch(`${base}/commits?per_page=40`),
+    fetch(`${base}/branches?per_page=30`),
+    fetch(`${base}/languages`),
+    fetch(`${base}/git/trees/${encodeURIComponent(defaultBranch)}?recursive=1`),
+  ]);
+
+  const commitsJson = commitsRes.ok
+    ? ((await commitsRes.json()) as Array<{
+        sha: string;
+        parents: Array<{ sha: string }>;
+        commit: {
+          message: string;
+          author?: { name?: string; date?: string };
+        };
+      }>)
+    : [];
+
+  const branchesJson = branchesRes.ok
+    ? ((await branchesRes.json()) as Array<{
+        name: string;
+        commit?: { sha: string };
+      }>)
+    : [];
+
+  const langsJson = langsRes.ok
+    ? ((await langsRes.json()) as Record<string, number>)
+    : {};
+
+  const treeJson = treeRes.ok
+    ? ((await treeRes.json()) as {
+        tree?: Array<{ path: string; type: string }>;
+      })
+    : {};
+
+  const branchTipMap = new Map<string, string[]>();
+  const branches = branchesJson.map((b) => {
+    if (b.commit?.sha) {
+      const list = branchTipMap.get(b.commit.sha) ?? [];
+      list.push(b.name === defaultBranch ? `HEAD -> ${b.name}` : b.name);
+      branchTipMap.set(b.commit.sha, list);
+    }
+    return b.name;
+  });
+
+  const dayCounts = new Map<string, number>();
+  const contributorCounts = new Map<string, number>();
+
+  const commits: GitCommitNode[] = commitsJson.map((c) => {
+    const author = c.commit.author?.name || 'Contributor';
+    const isoDate = c.commit.author?.date || '';
+    if (isoDate) {
+      const day = isoDate.slice(0, 10);
+      dayCounts.set(day, (dayCounts.get(day) ?? 0) + 1);
+    }
+    contributorCounts.set(author, (contributorCounts.get(author) ?? 0) + 1);
+
+    return {
+      hash: c.sha,
+      shortHash: c.sha.slice(0, 7),
+      parents: c.parents.map((p) => p.sha),
+      author,
+      date: isoDate,
+      refs: branchTipMap.get(c.sha) ?? [],
+      subject: c.commit.message.split(/\r?\n/)[0] || '',
+    };
+  });
+
+  const totalLangBytes = Object.values(langsJson).reduce((s, v) => s + v, 0);
+  const languages: GitLanguageStat[] = Object.entries(langsJson)
+    .map(([ext, bytes]) => ({
+      ext,
+      count: bytes,
+      pct: totalLangBytes > 0 ? Math.round((bytes / totalLangBytes) * 1000) / 10 : 0,
+    }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 8);
+
+  const files = (treeJson.tree ?? [])
+    .filter((n) => n.type === 'blob')
+    .map((n) => n.path)
+    .slice(0, 300);
+
+  const contributors: GitContributorStat[] = Array.from(
+    contributorCounts.entries()
+  )
+    .map(([name, count]) => ({ name, commits: count }))
+    .sort((a, b) => b.commits - a.commits)
+    .slice(0, 8);
+
+  const branchDetails: GitBranchDetail[] = branches.map((name) => ({
+    name,
+    updated: 'GitHub',
+    author: commits[0]?.author ?? '',
+    subject: commits[0]?.subject ?? '',
+    isCurrent: name === defaultBranch,
+  }));
+
+  return {
+    source: 'local',
+    repoName: repoMeta.full_name || `${parsed.owner}/${parsed.repo}`,
+    repoRoot: `https://github.com/${parsed.owner}/${parsed.repo}`,
+    currentBranch: defaultBranch,
+    branches,
+    branchDetails,
+    statusLines: [],
+    commits,
+    totalCommits: commits.length,
+    activity: build14DayActivity(dayCounts),
+    contributors,
+    languages,
+    files,
+    totalFiles: files.length,
+    hasGitMetadata: true,
+  };
+}

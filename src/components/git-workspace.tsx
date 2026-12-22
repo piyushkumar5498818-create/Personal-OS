@@ -23,6 +23,8 @@ import {
 } from '@/lib/git/practice-git';
 import {
   buildCommitGraphLayout,
+  inspectGitHubRepo,
+  parseGitHubSlug,
   parseImportedRepoFiles,
   type GitCommitNode,
   type GitRepoAnalytics,
@@ -80,8 +82,14 @@ function formatShortDate(iso: string): string {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-export function GitWorkspace() {
-  const [tab, setTab] = useState<'repo' | 'graph' | 'sandbox'>('repo');
+export function GitWorkspace({
+  mode = 'inspector',
+}: {
+  mode?: 'sandbox' | 'inspector';
+}) {
+  const [tab, setTab] = useState<'repo' | 'graph' | 'sandbox'>(
+    mode === 'sandbox' ? 'sandbox' : 'repo'
+  );
   const [gitState, setGitState] = useState<PracticeGitState>(() =>
     loadPracticeGitState()
   );
@@ -96,7 +104,9 @@ export function GitWorkspace() {
   const [repoLoading, setRepoLoading] = useState(false);
   const [repoError, setRepoError] = useState<string | null>(null);
   const [repoData, setRepoData] = useState<GitRepoAnalytics | null>(null);
-  const [graphSource, setGraphSource] = useState<'local' | 'sandbox'>('local');
+  const [graphSource, setGraphSource] = useState<'local' | 'sandbox'>(
+    mode === 'sandbox' ? 'sandbox' : 'local'
+  );
   const [selectedCommitHash, setSelectedCommitHash] = useState<string | null>(
     null
   );
@@ -119,13 +129,20 @@ export function GitWorkspace() {
   }
 
   async function inspectLocalRepo(overridePath?: string) {
+    const target = (overridePath ?? repoPath).trim();
     setRepoLoading(true);
     setRepoError(null);
     try {
+      if (target && parseGitHubSlug(target)) {
+        const ghData = await inspectGitHubRepo(target);
+        setRepoData(ghData);
+        setGraphSource('local');
+        return;
+      }
       const res = await fetch(apiUrl('/api/git/inspect'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ repoPath: overridePath ?? repoPath }),
+        body: JSON.stringify({ repoPath: target }),
       });
       const data = (await res.json()) as Partial<GitRepoAnalytics> & {
         error?: string;
@@ -179,6 +196,7 @@ export function GitWorkspace() {
   }
 
   useEffect(() => {
+    if (mode === 'sandbox') return;
     let cancelled = false;
     async function loadInitialRepo() {
       try {
@@ -223,7 +241,7 @@ export function GitWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [mode]);
 
   const sandboxCommits = useMemo<GitCommitNode[]>(() => {
     return gitState.commits.map((c, idx) => ({
@@ -337,9 +355,9 @@ export function GitWorkspace() {
           <div className="flex items-center gap-2.5">
             <GitBranch className="h-4 w-4 stroke-[1.5] text-[var(--accent-peach)]" />
             <h1 className="font-serif text-base font-medium text-[var(--ink-primary)]">
-              Git Sandbox
+              {mode === 'sandbox' ? 'Git Sandbox' : 'Git Inspector'}
             </h1>
-            {repoData ? (
+            {mode === 'inspector' && repoData ? (
               <span className="hidden rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--accent-sage)] sm:inline-flex">
                 {repoData.repoName} · {repoData.currentBranch}
               </span>
@@ -347,28 +365,38 @@ export function GitWorkspace() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => folderInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-peach)] hover:text-[var(--accent-peach)]"
-              title="Import any local Git repository folder to generate analytics & graphs"
-            >
-              <FolderUp className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-peach)]" />
-              <span>Import Repo</span>
-            </button>
+            {mode === 'inspector' ? (
+              <button
+                type="button"
+                onClick={() => folderInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-peach)] hover:text-[var(--accent-peach)]"
+                title="Import any local repository folder to inspect files & languages"
+              >
+                <FolderUp className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-peach)]" />
+                <span>Import Repo</span>
+              </button>
+            ) : null}
 
             <div className="flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5 font-mono text-[11px]">
-              {(
-                [
-                  { id: 'repo', label: 'Repo Inspector' },
-                  { id: 'graph', label: 'Branch Graph' },
-                  { id: 'sandbox', label: 'Sandbox' },
-                ] as const
+              {(mode === 'sandbox'
+                ? ([
+                    { id: 'sandbox', label: 'Sandbox' },
+                    { id: 'graph', label: 'Sandbox Graph' },
+                  ] as const)
+                : ([
+                    { id: 'repo', label: 'Repo Inspector' },
+                    { id: 'graph', label: 'Branch Graph' },
+                  ] as const)
               ).map((t) => (
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setTab(t.id)}
+                  onClick={() => {
+                    setTab(t.id);
+                    if (mode === 'sandbox' && t.id === 'graph') {
+                      setGraphSource('sandbox');
+                    }
+                  }}
                   className={`rounded-full px-3 py-1 transition-all duration-200 ${
                     tab === t.id
                       ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
@@ -396,7 +424,7 @@ export function GitWorkspace() {
                 type="text"
                 value={repoPath}
                 onChange={(e) => setRepoPath(e.target.value)}
-                placeholder="Local repo path (blank = current workspace) or use Import Repo"
+                placeholder="Local path (on localhost/Mac) or GitHub owner/repo (e.g. piyushkumar5498818-create/Personal-OS)"
                 className="h-8 min-w-[200px] flex-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 font-mono text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
               />
               <button

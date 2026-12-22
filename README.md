@@ -1,6 +1,6 @@
-# Personal OS
+# Knowted
 
-A single-user, local-first command center for **Tasks & Checklists**, **Academic Notes**, **Quick Captures**, and **Google Calendar Agenda** — built to replace scattered notes apps and self-messaging across macOS, Android, and the Web.
+A single-user, local-first command center for **Quick Notes**, **Deadlines** (Notion Calendar-style drag-and-drop + Google Calendar), **Academic Notes**, and **Git Sandbox** — built across macOS, Android, and the Web.
 
 > **Live Web App:** [personal-os-ivory-alpha.vercel.app](https://personal-os-ivory-alpha.vercel.app)
 >
@@ -27,8 +27,8 @@ Follow these steps in order to test the complete workflow from Mac/Web to Androi
 ### Step 1: Install or Open the App
 - **Web:** Open [personal-os-ivory-alpha.vercel.app](https://personal-os-ivory-alpha.vercel.app) in Chrome, Safari, or Edge.
 - **macOS (`.dmg`):**
-  1. Download and open `Personal-OS_0.1.0_aarch64.dmg`, then drag **Personal OS** into **Applications**.
-  2. Since the build is not Apple-notarized yet, if macOS blocks opening it, **right-click Personal OS → Open** (or run `xattr -cr "/Applications/Personal OS.app"` in Terminal).
+  1. Download and open `Personal-OS_0.1.0_aarch64.dmg`, then drag **Knowted** into **Applications**.
+  2. Since the build is not Apple-notarized yet, if macOS blocks opening it, **right-click Knowted → Open** (or run `xattr -cr "/Applications/Knowted.app"` in Terminal).
 - **Android (`.apk`):**
   1. Download `Personal-OS_0.1.0.apk` on your phone and tap it to install.
   2. Allow **Install unknown apps** for your browser or file manager if Android prompts.

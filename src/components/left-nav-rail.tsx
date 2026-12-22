@@ -6,7 +6,6 @@ import {
   FileText,
   GitBranch,
   GripVertical,
-  ListChecks,
   Pin,
   PinOff,
   Zap,
@@ -32,8 +31,6 @@ interface LeftNavRailProps {
 function SectionIcon({ section }: { section: NavSection }) {
   const cls = 'h-4 w-4 shrink-0 stroke-[1.5]';
   switch (section) {
-    case 'tasks':
-      return <ListChecks className={cls} />;
     case 'quick':
       return <Zap className={cls} />;
     case 'notes':
@@ -95,11 +92,16 @@ export const LeftNavRail = memo(function LeftNavRail({
             title="Drag to rearrange sidebar position"
             className="mb-5 flex cursor-grab items-start justify-between gap-2 px-1.5 active:cursor-grabbing"
           >
-            <div className="flex items-start gap-1.5">
-              <GripVertical className="mt-1 h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--ink-muted)] opacity-60" />
+            <div className="flex items-start gap-2">
+              <GripVertical className="mt-1.5 h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--ink-muted)] opacity-60" />
+              <img
+                src="/icon-192.png"
+                alt="Knowted logo"
+                className="mt-0.5 h-6 w-6 shrink-0 rounded-md border border-[var(--border-hairline)] object-cover"
+              />
               <div>
                 <p className="font-serif text-lg font-medium tracking-tight text-[var(--ink-primary)]">
-                  Personal OS
+                  Knowted
                 </p>
                 <p className="mt-0.5 font-mono text-[11px] text-[var(--ink-muted)]">
                   {pinned ? 'Pinned' : 'Hover preview'}
@@ -124,7 +126,6 @@ export const LeftNavRail = memo(function LeftNavRail({
           <nav className="space-y-1.5">
             {NAV_SECTIONS.map((entry) => {
               const isActive = activeSection === entry.section;
-              const isAgendaOnWide = entry.section === 'agenda';
 
               return (
                 <button
@@ -136,7 +137,7 @@ export const LeftNavRail = memo(function LeftNavRail({
                     isActive
                       ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
                       : 'border-transparent text-[var(--ink-primary)] hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)]'
-                  } ${isAgendaOnWide ? 'min-[1200px]:hidden' : ''}`}
+                  }`}
                 >
                   <span className="flex items-center gap-2.5">
                     <SectionIcon section={entry.section} />

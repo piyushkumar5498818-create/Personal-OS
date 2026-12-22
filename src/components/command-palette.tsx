@@ -155,7 +155,7 @@ export function CommandPalette({
       },
       {
         id: 'toggle-right-rail',
-        label: 'Toggle Right Agenda Rail',
+        label: 'Toggle Right Deadlines Rail',
         hint: `Cmd+${shortcuts.toggleRightRail.toUpperCase()}`,
         run: () => {
           onToggleRightRail();
@@ -339,11 +339,11 @@ export function CommandPalette({
               {(
                 [
                   { id: 'quickCapture', label: 'New Quick Note', mod: '' },
-                  { id: 'tasksView', label: 'Open Tasks View', mod: '' },
-                  { id: 'agendaToggle', label: 'Toggle Agenda View', mod: '' },
+                  { id: 'tasksView', label: 'Open Deadlines View', mod: '' },
+                  { id: 'agendaToggle', label: 'Toggle Deadlines / Notes', mod: '' },
                   { id: 'focusSearch', label: 'Focus Top Search', mod: '' },
                   { id: 'toggleLeftRail', label: 'Toggle Left Nav Rail', mod: 'Cmd+' },
-                  { id: 'toggleRightRail', label: 'Toggle Right Agenda Rail', mod: 'Cmd+' },
+                  { id: 'toggleRightRail', label: 'Toggle Right Deadlines Rail', mod: 'Cmd+' },
                   { id: 'openSettings', label: 'Open Accessibility & Prefs', mod: 'Cmd+' },
                   { id: 'openPalette', label: 'Open Shortcut Utility Centre', mod: 'Cmd+' },
                 ] as const

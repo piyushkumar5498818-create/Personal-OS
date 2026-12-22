@@ -73,7 +73,7 @@ export function AuthModal({ open = true, onClose }: AuthModalProps) {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Sign in to Personal OS"
+      aria-label="Sign in to Knowted"
       onClick={onClose}
       className={`fixed inset-0 z-50 flex items-center justify-center bg-[#1B1815]/75 px-4 ${
         closing ? 'pos-backdrop-out' : 'pos-backdrop-in'

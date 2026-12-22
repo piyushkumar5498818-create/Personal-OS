@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.personalos.app',
-  appName: 'Personal OS',
+  appName: 'Knowted',
   webDir: 'out',
   server: {
     androidScheme: 'https',

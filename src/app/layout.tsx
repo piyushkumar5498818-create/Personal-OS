@@ -19,9 +19,9 @@ const ibmPlexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Personal OS',
+  title: 'Knowted',
   description:
-    'Single-user local-first tasks, notes, checklists, and Google Calendar hub.',
+    'Single-user local-first notes, deadlines, quick captures, and Google Calendar hub.',
 };
 
 export const viewport: Viewport = {

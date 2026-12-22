@@ -103,8 +103,6 @@ interface UndoState {
 function MobileNavIcon({ section }: { section: NavSection }) {
   const cls = 'h-4 w-4 stroke-[1.5]';
   switch (section) {
-    case 'tasks':
-      return <ListChecks className={cls} />;
     case 'quick':
       return <Zap className={cls} />;
     case 'notes':
@@ -316,7 +314,7 @@ export default function HomePage() {
       return;
     }
     if (mode === 'shopping' || mode === 'task') {
-      setActiveSection('tasks');
+      setActiveSection('agenda');
       return;
     }
     setActiveSection('quick');
@@ -406,10 +404,10 @@ export default function HomePage() {
         focusCapture('quick');
       } else if (key === sc.tasksView) {
         e.preventDefault();
-        setActiveSection('tasks');
+        setActiveSection('agenda');
       } else if (key === sc.agendaToggle) {
         e.preventDefault();
-        setActiveSection((prev) => (prev === 'agenda' ? 'tasks' : 'agenda'));
+        setActiveSection((prev) => (prev === 'agenda' ? 'notes' : 'agenda'));
       } else if (key === sc.focusSearch) {
         e.preventDefault();
         searchInputRef.current?.focus();
@@ -824,7 +822,6 @@ export default function HomePage() {
     }
 
     return {
-      tasks: taskCount,
       quick: quickCount,
       notes: noteCount,
       git: 0,
@@ -990,13 +987,13 @@ export default function HomePage() {
             Sign-in complete
           </h2>
           <p className="mt-1.5 font-mono text-xs text-[var(--ink-muted)]">
-            Returning to Personal OS on your phone…
+            Returning to Knowted on your phone…
           </p>
           <a
             href={mobileReturnUrl}
             className="mt-5 inline-flex h-10 items-center justify-center border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-5 text-sm font-medium text-[var(--on-accent)]"
           >
-            Open Personal OS App
+            Open Knowted App
           </a>
         </div>
       ) : null}
@@ -1031,8 +1028,13 @@ export default function HomePage() {
             <PanelLeft className="h-4 w-4 stroke-[1.5]" />
           </button>
 
-          <span className="font-serif text-base font-medium tracking-tight text-[var(--ink-primary)] md:hidden">
-            Personal OS
+          <span className="inline-flex items-center gap-1.5 font-serif text-base font-medium tracking-tight text-[var(--ink-primary)] md:hidden">
+            <img
+              src="/icon-192.png"
+              alt="Knowted logo"
+              className="h-5 w-5 rounded border border-[var(--border-hairline)] object-cover"
+            />
+            <span>Knowted</span>
           </span>
 
           <div className="relative">
@@ -1516,10 +1518,8 @@ export default function HomePage() {
                   : activeSection === 'quick'
                     ? 'Quick Notes'
                     : activeSection === 'git'
-                      ? 'Practice Git'
-                      : activeSection === 'agenda'
-                        ? 'Agenda'
-                        : 'Tasks Workspace'
+                      ? 'Git Sandbox'
+                      : 'Deadlines'
               }
             >
             <div key={activeSection} className="pos-flow-in h-full min-h-0">
@@ -1606,87 +1606,27 @@ export default function HomePage() {
               </div>
             ) : activeSection === 'git' ? (
               <GitWorkspace />
-            ) : activeSection === 'agenda' ? (
-              <>
-                <div
-                  style={{ padding: 'var(--space-panel)' }}
-                  className="h-full overflow-y-auto min-[1200px]:hidden"
-                >
-                  <AgendaView
-                    items={items}
-                    nowMs={nowMs}
-                    calendarEvents={calendarEvents}
-                    gcalConnected={gcalConnected}
-                    gcalLoading={gcalLoading}
-                    isSignedIn={Boolean(user)}
-                    searchQuery={searchQuery}
-                    onRefreshCalendar={() => void refreshCalendar()}
-                    onOpenAuth={() => setAuthModalOpen(true)}
-                    onToggleComplete={handleToggleComplete}
-                    onUpdate={handleUpdateItem}
-                    onDelete={handleSoftDelete}
-                  />
-                </div>
-                <div className="hidden h-full min-[1200px]:block">
-                  <TasksWorkspace
-                    tasks={tasksList}
-                    folders={folders}
-                    nowMs={nowMs}
-                    searchQuery={searchQuery}
-                    showNavigator={settings.showNavigator}
-                    onToggleNavigator={() =>
-                      updateSettings({ showNavigator: !settings.showNavigator })
-                    }
-                    navigatorSide={settings.navigatorSide}
-                    onNavigatorSideChange={(side) =>
-                      updateSettings({ navigatorSide: side })
-                    }
-                    explorerWidth={settings.explorerWidth}
-                    onExplorerWidthChange={(width) =>
-                      updateSettings({ explorerWidth: width })
-                    }
-                    onCreateTask={handleCreateTask}
-                    onToggleComplete={handleToggleComplete}
-                    onUpdateItem={handleUpdateItem}
-                    onDeleteItem={handleSoftDelete}
-                    onCreateFolder={(name, parentId) =>
-                      handleCreateFolder('checklists', name, parentId)
-                    }
-                    onRenameFolder={handleRenameFolder}
-                    onDeleteFolder={handleDeleteFolder}
-                    onClearCompleted={handleClearCompleted}
-                  />
-                </div>
-              </>
             ) : (
-              <TasksWorkspace
-                tasks={tasksList}
-                folders={folders}
-                nowMs={nowMs}
-                searchQuery={searchQuery}
-                showNavigator={settings.showNavigator}
-                onToggleNavigator={() =>
-                  updateSettings({ showNavigator: !settings.showNavigator })
-                }
-                navigatorSide={settings.navigatorSide}
-                onNavigatorSideChange={(side) =>
-                  updateSettings({ navigatorSide: side })
-                }
-                explorerWidth={settings.explorerWidth}
-                onExplorerWidthChange={(width) =>
-                  updateSettings({ explorerWidth: width })
-                }
-                onCreateTask={handleCreateTask}
-                onToggleComplete={handleToggleComplete}
-                onUpdateItem={handleUpdateItem}
-                onDeleteItem={handleSoftDelete}
-                onCreateFolder={(name, parentId) =>
-                  handleCreateFolder('checklists', name, parentId)
-                }
-                onRenameFolder={handleRenameFolder}
-                onDeleteFolder={handleDeleteFolder}
-                onClearCompleted={handleClearCompleted}
-              />
+              <div
+                style={{ padding: 'var(--space-panel)' }}
+                className="h-full overflow-y-auto"
+              >
+                <AgendaView
+                  items={items}
+                  nowMs={nowMs}
+                  calendarEvents={calendarEvents}
+                  gcalConnected={gcalConnected}
+                  gcalLoading={gcalLoading}
+                  isSignedIn={Boolean(user)}
+                  searchQuery={searchQuery}
+                  onRefreshCalendar={() => void refreshCalendar()}
+                  onOpenAuth={() => setAuthModalOpen(true)}
+                  onCreateDeadline={handleCreateTask}
+                  onToggleComplete={handleToggleComplete}
+                  onUpdate={handleUpdateItem}
+                  onDelete={handleSoftDelete}
+                />
+              </div>
             )}
             </div>
             </ErrorBoundary>
@@ -1765,13 +1705,13 @@ export default function HomePage() {
             <div
               draggable
               onDragStart={() => setDraggedPane('right')}
-              title="Drag Agenda rail to rearrange"
+              title="Drag Deadlines rail to rearrange"
               className="flex shrink-0 cursor-grab items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 active:cursor-grabbing"
             >
               <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
                 <GripVertical className="h-3 w-3 stroke-[1.5] opacity-60" />
                 <Calendar className="h-3 w-3 stroke-[1.5] text-[var(--accent-sage)]" />
-                <span>Agenda</span>
+                <span>Deadlines</span>
               </span>
             </div>
 
@@ -1779,7 +1719,7 @@ export default function HomePage() {
               style={{ padding: 'var(--space-panel)' }}
               className="min-h-0 flex-1 overflow-y-auto"
             >
-              <ErrorBoundary paneName="Agenda Rail">
+              <ErrorBoundary paneName="Deadlines Rail">
                 <AgendaView
                   items={items}
                   nowMs={nowMs}
@@ -1788,8 +1728,10 @@ export default function HomePage() {
                   gcalLoading={gcalLoading}
                   isSignedIn={Boolean(user)}
                   searchQuery={searchQuery}
+                  compact
                   onRefreshCalendar={handleRefreshCalendar}
                   onOpenAuth={handleOpenAuth}
+                  onCreateDeadline={handleCreateTask}
                   onToggleComplete={handleToggleComplete}
                   onUpdate={handleUpdateItem}
                   onDelete={handleSoftDelete}

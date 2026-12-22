@@ -247,3 +247,23 @@ begin
   end if;
 end
 $$;
+
+-- Tester feedback table (for 20+ beta tester responses)
+create table if not exists public.feedback (
+  id uuid primary key default gen_random_uuid(),
+  tester_name text not null default 'Anonymous',
+  email text,
+  platform text not null default 'Web',
+  rating smallint not null default 5 check (rating between 1 and 5),
+  message text not null,
+  created_at timestamptz not null default timezone('utc', now())
+);
+
+alter table public.feedback enable row level security;
+
+drop policy if exists "feedback_insert_anyone" on public.feedback;
+create policy "feedback_insert_anyone"
+  on public.feedback
+  for insert
+  to anon, authenticated
+  with check (true);

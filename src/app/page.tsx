@@ -16,6 +16,7 @@ import {
   ListChecks,
   LogIn,
   LogOut,
+  MessageSquarePlus,
   Palette,
   PanelLeft,
   PanelRight,
@@ -34,6 +35,7 @@ import { CommandPalette } from '@/components/command-palette';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { ErrorToast } from '@/components/error-toast';
 import { AppleNotesQuick } from '@/components/apple-notes-quick';
+import { FeedbackModal } from '@/components/feedback-modal';
 import { FloatingGemini } from '@/components/floating-gemini';
 import { GitWorkspace } from '@/components/git-workspace';
 import { LeftNavRail } from '@/components/left-nav-rail';
@@ -139,6 +141,7 @@ export default function HomePage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [accessibilityOpen, setAccessibilityOpen] = useState(false);
   const [geminiOrbHidden, setGeminiOrbHidden] = useState(false);
   const [draggedPane, setDraggedPane] = useState<MainPaneId | null>(null);
@@ -1383,6 +1386,18 @@ export default function HomePage() {
           <button
             type="button"
             tabIndex={settings.showTopBar ? 0 : -1}
+            onClick={() => setFeedbackOpen(true)}
+            aria-label="Send tester feedback"
+            title="Send tester feedback"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-transparent px-2.5 font-mono text-[11px] text-[var(--accent-peach)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)]"
+          >
+            <MessageSquarePlus className="h-3.5 w-3.5 stroke-[1.5]" />
+            <span className="hidden lg:inline">Feedback</span>
+          </button>
+
+          <button
+            type="button"
+            tabIndex={settings.showTopBar ? 0 : -1}
             onClick={() => setAccessibilityOpen(true)}
             aria-label="Open accessibility and appearance settings"
             title="Accessibility & Layout (Cmd+,)"
@@ -1858,6 +1873,12 @@ export default function HomePage() {
       <AuthModal
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
+      />
+
+      <FeedbackModal
+        open={feedbackOpen}
+        userEmail={user?.email ?? null}
+        onClose={() => setFeedbackOpen(false)}
       />
 
       <FloatingGemini

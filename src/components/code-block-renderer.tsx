@@ -27,10 +27,83 @@ const TOKEN_COLOR_CLASS: Record<TokenKind, string> = {
 };
 
 /**
+ * Detects whether a note body is wrapped in a single outer markdown code fence
+ * (e.g. ```cpp ... ```) with no surrounding prose, so the editor can hide
+ * the wrapper visually while keeping markdown storage intact.
+ */
+export function unwrapSingleFence(raw: string): {
+  isSingleFence: boolean;
+  lang: string;
+  innerCode: string;
+} {
+  if (!raw) return { isSingleFence: false, lang: '', innerCode: raw };
+  const match = raw.match(/^\s*```([^\n]*)\r?\n([\s\S]*?)^```[ \t]*\s*$/m);
+  if (!match || (match.index ?? 0) !== 0) {
+    return { isSingleFence: false, lang: '', innerCode: raw };
+  }
+  const matchedLen = match[0].length;
+  if (matchedLen < raw.trimEnd().length) {
+    return { isSingleFence: false, lang: '', innerCode: raw };
+  }
+  const innerCode = match[2].replace(/\r?\n$/, '');
+  if (/(?:^|\n)```/.test(innerCode)) {
+    return { isSingleFence: false, lang: '', innerCode: raw };
+  }
+  return {
+    isSingleFence: true,
+    lang: (match[1] ?? '').trim(),
+    innerCode,
+  };
+}
+
+/**
+ * Infers a runnable/previewable language from title extension or raw syntax
+ * so pasted code without ``` fences still compiles, debugs, and previews cleanly.
+ */
+export function detectRawCodeLanguage(
+  raw: string,
+  title?: string
+): string | null {
+  const lowerTitle = (title ?? '').trim().toLowerCase();
+  if (/\.(cpp|cc|cxx|hpp)$/.test(lowerTitle)) return 'cpp';
+  if (/\.(c|h)$/.test(lowerTitle)) return 'c';
+  if (/\.py$/.test(lowerTitle)) return 'python';
+  if (/\.(html|htm)$/.test(lowerTitle)) return 'html';
+  if (/\.css$/.test(lowerTitle)) return 'css';
+  if (/\.(js|mjs|cjs|ts|tsx|jsx)$/.test(lowerTitle)) return 'js';
+
+  const trimmed = raw.trim();
+  if (trimmed.length < 12) return null;
+  if (/#include\s*<(iostream|vector|string|algorithm|bits\/stdc\+\+\.h)>/.test(trimmed) || /\bstd::/.test(trimmed)) {
+    return 'cpp';
+  }
+  if (/#include\s*</.test(trimmed) && /\bmain\s*\(/.test(trimmed)) {
+    return 'c';
+  }
+  if (/^\s*(?:def\s+\w+\(|from\s+\S+\s+import\s+|import\s+\w+|print\s*\()/m.test(trimmed)) {
+    return 'python';
+  }
+  if (/<!DOCTYPE\s+html|<html[\s>]|<div[\s>]|<body[\s>]/i.test(trimmed)) {
+    return 'html';
+  }
+  if (/^[.#a-zA-Z][\w-]*\s*\{[^}]*:[^}]*\}/m.test(trimmed) && !/\bint\s+main\s*\(/.test(trimmed)) {
+    return 'css';
+  }
+  if (/^\s*(?:function\s+\w+\(|const\s+\w+\s*=|let\s+\w+\s*=|console\.log\()/m.test(trimmed)) {
+    return 'js';
+  }
+  return null;
+}
+
+/**
  * Splits note markdown body into prose segments and verbatim fenced code blocks
  * without trimming, collapsing, or reformatting whitespace inside code fences.
  */
-export function parseBodySegments(raw: string): BodySegment[] {
+export function parseBodySegments(
+  raw: string,
+  title?: string,
+  fallbackLanguage?: string
+): BodySegment[] {
   if (!raw) return [];
 
   const segments: BodySegment[] = [];
@@ -57,6 +130,21 @@ export function parseBodySegments(raw: string): BodySegment[] {
 
   if (lastIndex < raw.length) {
     segments.push({ kind: 'text', value: raw.slice(lastIndex) });
+  }
+
+  const hasFence = segments.some((s) => s.kind === 'code');
+  if (!hasFence && raw.trim().length > 0) {
+    const inferred = detectRawCodeLanguage(raw, title) ?? fallbackLanguage ?? null;
+    if (inferred) {
+      return [
+        {
+          kind: 'code',
+          language: inferred,
+          code: raw.replace(/\r?\n$/, ''),
+          startLine: 1,
+        },
+      ];
+    }
   }
 
   return segments;
@@ -354,6 +442,8 @@ function VerbatimCodeBlock({
 
 export function NoteBodyPreview({
   body,
+  title,
+  fallbackLanguage,
   stdinText = '',
   breakpoints = [],
   onTerminalStart,
@@ -361,13 +451,15 @@ export function NoteBodyPreview({
   onOpenHtmlPreview,
 }: {
   body: string;
+  title?: string;
+  fallbackLanguage?: string;
   stdinText?: string;
   breakpoints?: number[];
   onTerminalStart?: () => void;
   onTerminalResult?: (res: TerminalOutputPayload) => void;
   onOpenHtmlPreview?: (preview: HtmlPreviewPayload) => void;
 }) {
-  const segments = parseBodySegments(body);
+  const segments = parseBodySegments(body, title, fallbackLanguage);
 
   if (segments.length === 0) {
     return (

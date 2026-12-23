@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AiTargetScope } from '@/components/copilot-panel';
-import { Toast } from '@/components/ui';
+import { Button, Dialog, Toast } from '@/components/ui';
 import { extractCodeBlockAtCursor } from '@/lib/ai/line-diff';
 import { detectNoteLanguage } from '@/lib/analytics/workspace-stats';
 
@@ -28,6 +28,8 @@ const CopilotPanel = dynamic(
 );
 import {
   NoteBodyPreview,
+  detectRawCodeLanguage,
+  unwrapSingleFence,
   type HtmlPreviewPayload,
 } from '@/components/code-block-renderer';
 import { CustomSelect } from '@/components/custom-select';
@@ -140,6 +142,9 @@ export function NoteEditor({
     end: number;
   }>({ start: 0, end: 0 });
   const [aiUndoBody, setAiUndoBody] = useState<string | null>(null);
+  const [snippetOpen, setSnippetOpen] = useState(false);
+  const [snippetLang, setSnippetLang] = useState('cpp');
+  const [snippetCode, setSnippetCode] = useState('');
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
@@ -153,17 +158,37 @@ export function NoteEditor({
   const displayedBody = hasPendingManualEdit ? manualDraft.value : note.body;
   const isDirty = hasPendingManualEdit;
 
-  const lineCount = useMemo(
-    () => Math.max(1, displayedBody.split('\n').length),
+  const unwrappedFence = useMemo(
+    () => unwrapSingleFence(displayedBody),
     [displayedBody]
   );
+  const editorText = unwrappedFence.isSingleFence
+    ? unwrappedFence.innerCode
+    : displayedBody;
 
-  function commitBody(nextBody: string) {
+  const lineCount = useMemo(
+    () => Math.max(1, editorText.split('\n').length),
+    [editorText]
+  );
+
+  function wrapVisibleText(nextVisible: string): string {
+    if (!unwrappedFence.isSingleFence) {
+      return nextVisible;
+    }
+    if (!nextVisible.trim() || /(?:^|\n)```/.test(nextVisible)) {
+      return nextVisible;
+    }
+    const lang = unwrappedFence.lang || codeLang;
+    return `\`\`\`${lang}\n${nextVisible}\n\`\`\``;
+  }
+
+  function commitBody(nextVisibleBody: string) {
+    const wrapped = wrapVisibleText(nextVisibleBody);
     if (autoSave) {
       setManualDraft(null);
-      onUpdate(note.id, { body: nextBody });
+      onUpdate(note.id, { body: wrapped });
     } else {
-      setManualDraft({ baseBody: note.body, value: nextBody });
+      setManualDraft({ baseBody: note.body, value: wrapped });
     }
   }
 
@@ -186,8 +211,8 @@ export function NoteEditor({
 
   const hasSelection = selectionRange.end > selectionRange.start;
   const codeBlockAtCursor = useMemo(
-    () => extractCodeBlockAtCursor(displayedBody, selectionRange.start),
-    [displayedBody, selectionRange.start]
+    () => extractCodeBlockAtCursor(editorText, selectionRange.start),
+    [editorText, selectionRange.start]
   );
 
   const effectiveScope: AiTargetScope =
@@ -207,16 +232,16 @@ export function NoteEditor({
 
   const aiTargetText = useMemo(() => {
     if (effectiveScope === 'selection' && hasSelection) {
-      return displayedBody.slice(selectionRange.start, selectionRange.end);
+      return editorText.slice(selectionRange.start, selectionRange.end);
     }
     if (effectiveScope === 'code-block' && codeBlockAtCursor) {
       return codeBlockAtCursor.text;
     }
-    return displayedBody;
+    return editorText;
   }, [
     effectiveScope,
     hasSelection,
-    displayedBody,
+    editorText,
     selectionRange.start,
     selectionRange.end,
     codeBlockAtCursor,
@@ -226,8 +251,11 @@ export function NoteEditor({
     if (effectiveScope === 'code-block' && codeBlockAtCursor) {
       return codeBlockAtCursor.language;
     }
+    if (unwrappedFence.isSingleFence && unwrappedFence.lang) {
+      return unwrappedFence.lang;
+    }
     return detectNoteLanguage(note).key;
-  }, [effectiveScope, codeBlockAtCursor, note]);
+  }, [effectiveScope, codeBlockAtCursor, unwrappedFence, note]);
 
   function openAskAiPanel() {
     const ta = textareaRef.current;
@@ -236,7 +264,7 @@ export function NoteEditor({
     setSelectionRange({ start, end });
     if (end > start) {
       setAiScope('selection');
-    } else if (extractCodeBlockAtCursor(displayedBody, start)) {
+    } else if (extractCodeBlockAtCursor(editorText, start)) {
       setAiScope('code-block');
     } else {
       setAiScope('whole-note');
@@ -245,25 +273,27 @@ export function NoteEditor({
   }
 
   function handleApplyAiProposed(proposed: string) {
-    const prevBody = displayedBody;
-    setSnapshots(saveNoteSnapshot(note.id, note.title, prevBody));
+    const prevStoredBody = displayedBody;
+    const prevVisible = editorText;
+    setSnapshots(saveNoteSnapshot(note.id, note.title, prevStoredBody));
 
-    let nextBody = proposed;
+    let nextVisible = proposed;
     if (effectiveScope === 'selection' && hasSelection) {
-      nextBody =
-        prevBody.slice(0, selectionRange.start) +
+      nextVisible =
+        prevVisible.slice(0, selectionRange.start) +
         proposed +
-        prevBody.slice(selectionRange.end);
+        prevVisible.slice(selectionRange.end);
     } else if (effectiveScope === 'code-block' && codeBlockAtCursor) {
-      nextBody =
-        prevBody.slice(0, codeBlockAtCursor.start) +
+      nextVisible =
+        prevVisible.slice(0, codeBlockAtCursor.start) +
         proposed +
-        prevBody.slice(codeBlockAtCursor.end);
+        prevVisible.slice(codeBlockAtCursor.end);
     }
 
+    const nextStored = wrapVisibleText(nextVisible);
     setManualDraft(null);
-    onUpdate(note.id, { body: nextBody });
-    setAiUndoBody(prevBody);
+    onUpdate(note.id, { body: nextStored });
+    setAiUndoBody(prevStoredBody);
   }
 
   function handleAiResizeDrag(e: React.PointerEvent<HTMLDivElement>) {
@@ -284,15 +314,35 @@ export function NoteEditor({
 
   // Debounced syntax diagnostics for red squiggly underlines
   useEffect(() => {
-    const match = displayedBody.match(/^```([^\n]*)\r?\n([\s\S]*?)^```/m);
-    if (!match || !match[2]?.trim()) {
+    let lang = '';
+    let code = '';
+    let startLineOffset = 1;
+
+    if (unwrappedFence.isSingleFence) {
+      lang = unwrappedFence.lang || codeLang;
+      code = unwrappedFence.innerCode;
+      startLineOffset = 1;
+    } else {
+      const match = displayedBody.match(/^```([^\n]*)\r?\n([\s\S]*?)^```/m);
+      if (match && match[2]?.trim()) {
+        lang = (match[1] ?? '').trim();
+        code = match[2];
+        startLineOffset =
+          displayedBody.slice(0, match.index ?? 0).split('\n').length + 1;
+      } else {
+        const rawDetected = detectRawCodeLanguage(displayedBody, note.title);
+        if (rawDetected && displayedBody.trim()) {
+          lang = rawDetected;
+          code = displayedBody;
+          startLineOffset = 1;
+        }
+      }
+    }
+
+    if (!code.trim() || !lang) {
       const clearTimer = window.setTimeout(() => setDiagnostics([]), 0);
       return () => window.clearTimeout(clearTimer);
     }
-    const lang = (match[1] ?? '').trim();
-    const code = match[2];
-    const startLineOffset =
-      displayedBody.slice(0, match.index ?? 0).split('\n').length + 1;
 
     const timer = window.setTimeout(() => {
       void fetch(apiUrl('/api/code/check'), {
@@ -314,7 +364,7 @@ export function NoteEditor({
     }, 700);
 
     return () => window.clearTimeout(timer);
-  }, [displayedBody]);
+  }, [displayedBody, unwrappedFence, codeLang, note.title]);
 
   const diagByLine = useMemo(() => {
     const map = new Map<number, CodeDiagnostic>();
@@ -362,9 +412,9 @@ export function NoteEditor({
     if (!el) return;
     const pos = el.selectionStart ?? 0;
     const start = Math.max(0, pos - acPrefixLen);
-    const nextBody =
-      displayedBody.slice(0, start) + suggestion + displayedBody.slice(pos);
-    commitBody(nextBody);
+    const nextVisible =
+      editorText.slice(0, start) + suggestion + editorText.slice(pos);
+    commitBody(nextVisible);
     setAcSuggestions([]);
     const nextPos = start + suggestion.length;
     requestAnimationFrame(() => {
@@ -409,41 +459,36 @@ export function NoteEditor({
     onUpdate(note.id, { attachments: remaining });
   }
 
-  function insertCodeBlock() {
+  function openCodeSnippetModal() {
     const el = textareaRef.current;
-    const fenceOpen = `\`\`\`${codeLang}`;
-    const snippet = `${fenceOpen}\n\n\`\`\``;
+    const selected = el
+      ? editorText.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0)
+      : '';
+    setSnippetLang(unwrappedFence.lang || codeLang);
+    setSnippetCode(selected);
+    setSnippetOpen(true);
+  }
 
-    if (!el) {
-      const nextBody = note.body ? `${note.body}\n\n${snippet}` : snippet;
-      onUpdate(note.id, { body: nextBody });
+  function handleInsertSnippet(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanCode = snippetCode.replace(/\r?\n$/, '');
+    if (!cleanCode.trim()) return;
+    const fenced = `\`\`\`${snippetLang}\n${cleanCode}\n\`\`\``;
+
+    if (!displayedBody.trim()) {
+      onUpdate(note.id, { body: fenced });
+      setManualDraft(null);
+      setSnippetOpen(false);
       return;
     }
 
-    const start = el.selectionStart ?? note.body.length;
-    const end = el.selectionEnd ?? note.body.length;
-    const selected = note.body.slice(start, end);
-
-    const prefix = start > 0 && note.body[start - 1] !== '\n' ? '\n\n' : '';
-    const suffix =
-      end < note.body.length && note.body[end] !== '\n' ? '\n\n' : '';
-
-    const block = selected
-      ? `${prefix}${fenceOpen}\n${selected}\n\`\`\`${suffix}`
-      : `${prefix}${fenceOpen}\n\n\`\`\`${suffix}`;
-
-    const nextBody =
-      note.body.slice(0, start) + block + note.body.slice(end);
+    const existingBody = unwrappedFence.isSingleFence
+      ? `\`\`\`${unwrappedFence.lang || codeLang}\n${unwrappedFence.innerCode}\n\`\`\``
+      : displayedBody;
+    const nextBody = `${existingBody.trimEnd()}\n\n${fenced}`;
     onUpdate(note.id, { body: nextBody });
-
-    const cursorPos = selected
-      ? start + block.length
-      : start + prefix.length + `${fenceOpen}\n`.length;
-
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(cursorPos, cursorPos);
-    });
+    setManualDraft(null);
+    setSnippetOpen(false);
   }
 
   function handleSplitDrag(e: React.PointerEvent<HTMLDivElement>) {
@@ -521,8 +566,15 @@ export function NoteEditor({
           <div className="flex items-center rounded-md bg-[var(--bg-canvas)]/75 px-1 py-0.5 transition-colors hover:bg-[var(--bg-canvas)]">
             <CustomSelect
               ariaLabel="Code block language"
-              value={codeLang}
-              onChange={setCodeLang}
+              value={unwrappedFence.lang || codeLang}
+              onChange={(nextLang) => {
+                setCodeLang(nextLang);
+                if (unwrappedFence.isSingleFence && unwrappedFence.innerCode.trim()) {
+                  onUpdate(note.id, {
+                    body: `\`\`\`${nextLang}\n${unwrappedFence.innerCode}\n\`\`\``,
+                  });
+                }
+              }}
               options={[
                 { value: 'cpp', label: 'C++' },
                 { value: 'c', label: 'C' },
@@ -536,11 +588,12 @@ export function NoteEditor({
             />
             <button
               type="button"
-              onClick={insertCodeBlock}
+              onClick={openCodeSnippetModal}
+              title="Open window to paste or add a code snippet"
               className="inline-flex h-7 items-center gap-1 rounded-md px-2.5 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:text-[var(--accent-sage)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
             >
               <Code2 className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-peach)]" />
-              <span>Code</span>
+              <span>Add Code</span>
             </button>
           </div>
 
@@ -745,7 +798,7 @@ export function NoteEditor({
                   wordWrap ? 'whitespace-pre-wrap' : 'whitespace-pre'
                 }`}
               >
-                {displayedBody.split('\n').map((lineText, idx) => {
+                {editorText.split('\n').map((lineText, idx) => {
                   const diag = diagByLine.get(idx + 1);
                   return (
                     <div
@@ -764,7 +817,7 @@ export function NoteEditor({
 
               <textarea
                 ref={textareaRef}
-                value={displayedBody}
+                value={editorText}
                 wrap={wordWrap ? 'soft' : 'off'}
                 onScroll={(e) => {
                   if (gutterRef.current) {
@@ -823,7 +876,7 @@ export function NoteEditor({
                   }
                   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === ' ') {
                     e.preventDefault();
-                    refreshAutocomplete(e.currentTarget, displayedBody);
+                    refreshAutocomplete(e.currentTarget, editorText);
                     return;
                   }
                   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
@@ -837,11 +890,11 @@ export function NoteEditor({
                     const start = el.selectionStart;
                     const end = el.selectionEnd;
                     const indent = ' '.repeat(tabSize);
-                    const nextBody =
-                      displayedBody.slice(0, start) +
+                    const nextVisible =
+                      editorText.slice(0, start) +
                       indent +
-                      displayedBody.slice(end);
-                    commitBody(nextBody);
+                      editorText.slice(end);
+                    commitBody(nextVisible);
                     requestAnimationFrame(() => {
                       el.setSelectionRange(start + tabSize, start + tabSize);
                       updateCursorLine(el);
@@ -972,10 +1025,36 @@ export function NoteEditor({
           >
             <NoteBodyPreview
               body={displayedBody}
+              title={note.title}
+              fallbackLanguage={
+                unwrappedFence.isSingleFence ? unwrappedFence.lang : undefined
+              }
               stdinText={stdinText}
-              breakpoints={Array.from(breakpoints)}
+              breakpoints={Array.from(breakpoints).map((bp) =>
+                unwrappedFence.isSingleFence ? bp + 1 : bp
+              )}
               onTerminalStart={onTerminalStart}
-              onTerminalResult={onTerminalResult}
+              onTerminalResult={(res) => {
+                if (unwrappedFence.isSingleFence && onTerminalResult) {
+                  const adjusted = {
+                    ...res,
+                    traceSteps: res.traceSteps?.map((s) => ({
+                      ...s,
+                      line: Math.max(1, s.line - 1),
+                    })),
+                    callStack: res.callStack?.map((f) => ({
+                      ...f,
+                      line:
+                        typeof f.line === 'number'
+                          ? Math.max(1, f.line - 1)
+                          : f.line,
+                    })),
+                  };
+                  onTerminalResult(adjusted);
+                } else {
+                  onTerminalResult?.(res);
+                }
+              }}
               onOpenHtmlPreview={onOpenHtmlPreview}
             />
           </div>
@@ -1014,6 +1093,60 @@ export function NoteEditor({
           </>
         ) : null}
       </div>
+
+      <Dialog
+        open={snippetOpen}
+        onClose={() => setSnippetOpen(false)}
+        title="Add Code Snippet"
+        className="max-w-xl"
+      >
+        <form onSubmit={handleInsertSnippet} className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[12px] text-[var(--text-muted)]">
+              Paste or write raw code — no markdown wrapper needed
+            </span>
+            <select
+              value={snippetLang}
+              onChange={(e) => setSnippetLang(e.target.value)}
+              aria-label="Snippet language"
+              className="h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 font-mono text-[12px] text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+            >
+              <option value="cpp">C++</option>
+              <option value="c">C</option>
+              <option value="python">Python</option>
+              <option value="html">HTML</option>
+              <option value="css">CSS</option>
+              <option value="js">JavaScript</option>
+            </select>
+          </div>
+          <textarea
+            rows={10}
+            autoFocus
+            value={snippetCode}
+            onChange={(e) => setSnippetCode(e.target.value)}
+            placeholder="Paste or type your code here..."
+            aria-label="Code snippet"
+            className="w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-3 font-mono text-[13px] leading-relaxed text-[var(--text)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+          />
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="ghost"
+              size="md"
+              onClick={() => setSnippetOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="md"
+              disabled={!snippetCode.trim()}
+            >
+              Add to Note
+            </Button>
+          </div>
+        </form>
+      </Dialog>
 
       <Toast
         open={aiUndoBody !== null}

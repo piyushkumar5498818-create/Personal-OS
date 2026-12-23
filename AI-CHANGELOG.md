@@ -4,7 +4,7 @@
 - **Authenticated route (`src/app/api/ai/copilot/route.ts`):** Requires a valid Supabase session (`auth.getUser()`) and returns `401` (`Sign in to use AI.`) when unauthenticated.
 - **Per-user daily rate limit (`SCHEMA.sql` `public.ai_usage`):** Enforces a 50-requests/day limit per user (`429` when exceeded) with RLS (`auth.uid() = user_id`).
 - **Input size & schema validation (`src/lib/ai/copilot-validation.ts`):** Rejects request bodies >60,000 chars (`413`), validates `prompt` (≤2,000 chars), `history` (≤6 turns), and `activeNote` fields (`400`), and truncates note bodies to 12,000 chars server-side with a reply notice.
-- **Model & SDK config (`@google/genai@3.12.0`):** Uses `GEMINI_MODEL` (default `gemini-2.5-flash`) with optional `GEMINI_MODEL_FALLBACK`, and `responseSchema` with `Type.OBJECT` / `Type.STRING`.
+- **Model & SDK config (`@google/genai@3.12.0`):** Uses `GEMINI_MODEL` (default `gemini-3.8-flash`) with `GEMINI_MODEL_FALLBACK` (default `gemini-3.5-flash-lite`), and `responseSchema` with `Type.OBJECT` / `Type.STRING`.
 - **Safe JSON parsing & error mapping:** Non-JSON model replies fall back to `{ reply: rawText.slice(0, 2000), proposedBody: undefined }` (`200`). Missing `GEMINI_API_KEY` returns `503` (`AI is not configured on this server.`); quota errors return `429`; provider errors return `502` without leaking raw error text or note content.
 
 ## Safe Editing, Performance & UX
@@ -15,8 +15,8 @@
 
 ## Environment Variables (Vercel Project Settings)
 - `GEMINI_API_KEY` *(required, server-only)*
-- `GEMINI_MODEL` *(optional, defaults to `gemini-2.5-flash`)*
-- `GEMINI_MODEL_FALLBACK` *(optional)*
+- `GEMINI_MODEL` *(optional, defaults to `gemini-3.8-flash`)*
+- `GEMINI_MODEL_FALLBACK` *(optional, defaults to `gemini-3.5-flash-lite`)*
 
 ## Known Issues Not Changed (Per Scope)
 - `src/app/api/code/run/route.ts` and `src/app/api/terminal/exec/route.ts` (localhost-only zsh) do not check `auth.getUser()` and were left untouched per S3.

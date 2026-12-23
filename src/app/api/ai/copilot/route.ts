@@ -161,11 +161,13 @@ export async function POST(request: Request) {
     .filter(Boolean)
     .join('\n\n');
 
-  const primaryModel = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
-  const fallbackModel = process.env.GEMINI_MODEL_FALLBACK?.trim();
-  const modelsToTry = fallbackModel
-    ? [primaryModel, fallbackModel]
-    : [primaryModel];
+  const primaryModel = process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash';
+  const fallbackModel =
+    process.env.GEMINI_MODEL_FALLBACK?.trim() || 'gemini-3.5-flash-lite';
+  const modelsToTry =
+    fallbackModel && fallbackModel !== primaryModel
+      ? [primaryModel, fallbackModel]
+      : [primaryModel];
 
   try {
     const ai = new GoogleGenAI({
@@ -244,10 +246,14 @@ export async function POST(request: Request) {
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'unknown error';
+    const lowerMsg = msg.toLowerCase();
     const status =
       msg.includes('429') ||
+      msg.includes('503') ||
       msg.includes('RESOURCE_EXHAUSTED') ||
-      msg.toLowerCase().includes('quota')
+      msg.includes('UNAVAILABLE') ||
+      lowerMsg.includes('quota') ||
+      lowerMsg.includes('high demand')
         ? 429
         : 502;
     console.error(`[api/ai/copilot] Provider error (status ${status}):`, msg);

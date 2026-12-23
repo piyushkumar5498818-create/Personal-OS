@@ -303,7 +303,7 @@ function buildCppDebugTrace(
       trimmed !== '{' &&
       trimmed !== '}';
 
-    if (isCodeLine && (bpSet.has(lineNum) || (bpSet.size === 0 && currentFn === 'main'))) {
+    if (isCodeLine && currentFn) {
       const localsStr = Array.from(trackedLocals.entries())
         .slice(0, 6)
         .map(([k, v]) => `${k} = ${v}`)
@@ -615,7 +615,7 @@ export async function POST(request: Request) {
   // On Vercel serverless Linux, use cloud GCC / Python directly
   if (isVercel && (language === 'c' || language === 'cpp' || language === 'python')) {
     try {
-      return await runViaWandbox(language, code, body.stdin ?? '', startedAt, debug);
+      return await runViaWandbox(language, code, body.stdin ?? '', startedAt, debug, breakpoints);
     } catch (err) {
       return NextResponse.json(
         {
@@ -777,39 +777,93 @@ export async function POST(request: Request) {
         const lldbBin = await findFirstExecutable(['/usr/bin/lldb']);
         if (lldbBin) {
           const lldbArgs = ['-b', binaryPath];
-          if (breakpoints.length > 0) {
-            for (const bp of breakpoints.slice(0, 5)) {
+          const targetBps = breakpoints.slice(0, 6);
+          if (targetBps.length > 0) {
+            for (const bp of targetBps) {
               lldbArgs.push('-o', `breakpoint set --line ${bp}`);
             }
           } else {
             lldbArgs.push('-o', 'breakpoint set --name main');
           }
-          lldbArgs.push('-o', 'run', '-o', 'bt', '-o', 'frame variable', '-o', 'continue');
+          lldbArgs.push('-o', 'run');
+          const stops = Math.max(1, targetBps.length);
+          for (let sIdx = 0; sIdx < stops; sIdx += 1) {
+            lldbArgs.push('-o', 'bt', '-o', 'frame variable');
+            if (sIdx < stops - 1) {
+              lldbArgs.push('-o', 'continue');
+            }
+          }
           const lldbRes = await runProcess(lldbBin, lldbArgs, {
             cwd: workDir,
             stdin: body.stdin,
           });
           const btLines = (lldbRes.stdout + '\n' + lldbRes.stderr).split(/\r?\n/);
+          const seenStackKeys = new Set<string>();
+          let curStopLine: number | null = null;
+          let curStopFn = 'main';
+          let curStopLocals: string[] = [];
+
+          const flushStop = () => {
+            if (curStopLine !== null) {
+              const prev = traceSteps[traceSteps.length - 1];
+              const localsStr = curStopLocals.join(', ');
+              if (prev && prev.line === curStopLine && !prev.locals && localsStr) {
+                prev.locals = localsStr;
+              } else if (!prev || prev.line !== curStopLine || localsStr) {
+                traceSteps.push({
+                  step: traceSteps.length + 1,
+                  line: curStopLine,
+                  fn: targetBps.includes(curStopLine)
+                    ? `[BP] ${curStopFn}`
+                    : curStopFn,
+                  locals: localsStr,
+                });
+              }
+            }
+            curStopLine = null;
+            curStopLocals = [];
+          };
+
           for (const l of btLines) {
             const frameM = l.match(/frame #(\d+):.*?`([^\s(]+).*?\bat\s+([^:]+):(\d+)/);
             if (frameM) {
-              callStack.push({
-                index: Number(frameM[1]),
-                fn: frameM[2],
-                file: frameM[3].split('/').pop() ?? frameM[3],
-                line: Number(frameM[4]),
-              });
+              const fIdx = Number(frameM[1]);
+              const fnName = frameM[2];
+              const fileName = frameM[3].split('/').pop() ?? frameM[3];
+              const lineNum = Number(frameM[4]);
+              if (fIdx === 0) {
+                flushStop();
+                curStopLine = lineNum;
+                curStopFn = fnName;
+              }
+              const sKey = `${fIdx}-${fileName}-${lineNum}`;
+              if (!seenStackKeys.has(sKey)) {
+                seenStackKeys.add(sKey);
+                callStack.push({
+                  index: fIdx,
+                  fn: fnName,
+                  file: fileName,
+                  line: lineNum,
+                });
+              }
             }
             const varM = l.match(/^\s*\(([^)]+)\)\s+([a-zA-Z_]\w*)\s*=\s*(.+)$/);
             if (varM) {
-              traceSteps.push({
-                step: traceSteps.length + 1,
-                line: breakpoints[0] ?? 1,
-                fn: breakpoints.length > 0 ? '[BP] lldb' : 'main',
-                locals: `${varM[2]} = ${varM[3].trim()}`,
-              });
+              curStopLocals.push(`${varM[2]} = ${varM[3].trim()}`);
             }
           }
+          flushStop();
+        }
+      }
+
+      if (debug && traceSteps.length <= 1) {
+        const synthesized = buildCppDebugTrace(language, code, breakpoints);
+        if (callStack.length === 0) {
+          callStack.push(...synthesized.callStack);
+        }
+        if (synthesized.traceSteps.length > traceSteps.length) {
+          traceSteps.length = 0;
+          traceSteps.push(...synthesized.traceSteps);
         }
       }
 
@@ -847,7 +901,7 @@ export async function POST(request: Request) {
         '/usr/bin/python3',
       ]);
       if (!pyBin) {
-        return await runViaWandbox('python', code, body.stdin ?? '', startedAt, debug);
+        return await runViaWandbox('python', code, body.stdin ?? '', startedAt, debug, breakpoints);
       }
 
       const scriptPath = join(workDir, 'main.py');

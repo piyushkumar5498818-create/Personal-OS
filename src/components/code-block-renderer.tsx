@@ -94,6 +94,7 @@ function buildSandboxedWebDoc(
 function VerbatimCodeBlock({
   language,
   code,
+  startLine = 1,
   stdinText,
   breakpoints = [],
   onTerminalStart,
@@ -102,6 +103,7 @@ function VerbatimCodeBlock({
 }: {
   language: string;
   code: string;
+  startLine?: number;
   stdinText: string;
   breakpoints?: number[];
   onTerminalStart?: () => void;
@@ -214,7 +216,26 @@ function VerbatimCodeBlock({
         }),
       });
       const data = (await res.json()) as TerminalOutputPayload;
-      onTerminalResult?.({ ...data, language, debugMode: debug });
+      const lineOffset = startLine - 1;
+      const mappedTrace = Array.isArray(data.traceSteps)
+        ? data.traceSteps.map((s) => ({
+            ...s,
+            line: s.line + lineOffset,
+          }))
+        : data.traceSteps;
+      const mappedStack = Array.isArray(data.callStack)
+        ? data.callStack.map((f) => ({
+            ...f,
+            line: typeof f.line === 'number' ? f.line + lineOffset : f.line,
+          }))
+        : data.callStack;
+      onTerminalResult?.({
+        ...data,
+        traceSteps: mappedTrace,
+        callStack: mappedStack,
+        language,
+        debugMode: debug,
+      });
     } catch (err) {
       onTerminalResult?.({
         ok: false,
@@ -364,6 +385,7 @@ export function NoteBodyPreview({
             key={`code-${index}`}
             language={segment.language}
             code={segment.code}
+            startLine={segment.startLine}
             stdinText={stdinText}
             breakpoints={breakpoints
               .map((bp) => bp - segment.startLine + 1)

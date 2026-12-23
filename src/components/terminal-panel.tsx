@@ -123,12 +123,23 @@ export function TerminalPanel({
   const [gitLoading, setGitLoading] = useState(false);
 
   // 1-to-1 GDB Debugger state
+  const [gdbPrevOutput, setGdbPrevOutput] = useState(output);
   const [gdbStepIdx, setGdbStepIdx] = useState(0);
+  const [gdbExited, setGdbExited] = useState(false);
   const [gdbCmd, setGdbCmd] = useState('');
   const [gdbLog, setGdbLog] = useState<
     Array<{ id: string; cmd: string; out: string }>
   >([]);
   const gdbInputRef = useRef<HTMLInputElement | null>(null);
+
+  if (output !== gdbPrevOutput) {
+    setGdbPrevOutput(output);
+    const steps = output?.traceSteps ?? [];
+    const firstBpIdx = steps.findIndex((s) => s.fn.includes('[BP]'));
+    setGdbStepIdx(firstBpIdx >= 0 ? firstBpIdx : 0);
+    setGdbExited(false);
+    setGdbLog([]);
+  }
 
   const hasError = Boolean(
     output && (!output.ok || output.error || output.compileError)
@@ -701,44 +712,66 @@ export function TerminalPanel({
               }
               if (lower === 'help' || lower === 'h') {
                 resOut =
-                  'GDB commands: bt (backtrace), n / next (step), s / step, c / continue, info locals, p <var>, clear';
+                  'GDB commands: r / run (restart), bt (backtrace), n / next (step), s / step, c / continue, info locals, p <var>, clear';
+              } else if (lower === 'r' || lower === 'run') {
+                if (steps.length === 0) {
+                  resOut = 'Click Debug on a C, C++, or Python block first.';
+                } else {
+                  const firstBp = steps.findIndex((s) => s.fn.includes('[BP]'));
+                  const startIdx = firstBp >= 0 ? firstBp : 0;
+                  setGdbExited(false);
+                  setGdbStepIdx(startIdx);
+                  const st = steps[startIdx];
+                  resOut =
+                    firstBp >= 0
+                      ? `Starting program...\nBreakpoint hit at line ${st.line}, ${st.fn}\n${st.locals || ''}`
+                      : `Starting program at line ${st.line}, ${st.fn}`;
+                }
               } else if (lower === 'bt' || lower === 'backtrace') {
-                resOut =
-                  frames.length > 0
+                resOut = gdbExited
+                  ? 'No stack.'
+                  : frames.length > 0
                     ? frames
                         .map(
                           (f) =>
-                            `#${f.index}  ${f.fn} at ${f.file}:${f.line ?? 1}`
+                            `#${f.index}  ${f.fn} at ${f.file}:${currentStep?.line ?? f.line ?? 1}`
                         )
                         .join('\n')
-                    : '#0  main () at main:1';
+                    : `#0  main () at main:${currentStep?.line ?? 1}`;
               } else if (lower === 'n' || lower === 'next' || lower === 's' || lower === 'step') {
-                if (steps.length === 0) {
-                  resOut = 'Program exited. Click Debug after setting breakpoints (click line numbers) to trace steps.';
-                } else {
-                  const next = Math.min(steps.length - 1, clampedStep + 1);
+                if (gdbExited || steps.length === 0) {
+                  resOut =
+                    'The program is not being run. Type "r" to restart or click Debug.';
+                } else if (clampedStep + 1 < steps.length) {
+                  const next = clampedStep + 1;
                   setGdbStepIdx(next);
                   const st = steps[next];
                   resOut = `${st.line}\t${st.fn} (${st.locals || 'no locals'})`;
+                } else {
+                  setGdbExited(true);
+                  resOut = 'Continuing.\n[Inferior 1 exited normally]';
                 }
               } else if (lower === 'c' || lower === 'continue') {
-                if (steps.length === 0) {
-                  resOut = 'Continuing.\n[Inferior 1 exited normally]';
+                if (gdbExited || steps.length === 0) {
+                  resOut =
+                    'The program is not being run. Type "r" to restart or click Debug.';
                 } else {
                   const nextBp = steps.findIndex(
                     (s, idx) => idx > clampedStep && s.fn.includes('[BP]')
                   );
-                  const targetIdx = nextBp >= 0 ? nextBp : steps.length - 1;
-                  setGdbStepIdx(targetIdx);
-                  const st = steps[targetIdx];
-                  resOut =
-                    nextBp >= 0
-                      ? `Breakpoint hit at line ${st.line}, ${st.fn}\n${st.locals || ''}`
-                      : `Continuing to end (step #${st.step}, line ${st.line}).`;
+                  if (nextBp >= 0) {
+                    setGdbStepIdx(nextBp);
+                    const st = steps[nextBp];
+                    resOut = `Breakpoint hit at line ${st.line}, ${st.fn}\n${st.locals || ''}`;
+                  } else {
+                    setGdbExited(true);
+                    resOut = 'Continuing.\n[Inferior 1 exited normally]';
+                  }
                 }
               } else if (lower === 'info locals') {
-                resOut =
-                  parsedLocals.length > 0
+                resOut = gdbExited
+                  ? 'No frame selected.'
+                  : parsedLocals.length > 0
                     ? parsedLocals.map((l) => `${l.name} = ${l.val}`).join('\n')
                     : 'No locals.';
               } else if (lower.startsWith('p ') || lower.startsWith('print ')) {
@@ -748,7 +781,7 @@ export function TerminalPanel({
                   ? `$1 = ${found.val}`
                   : `No symbol "${varName}" in current context.`;
               } else {
-                resOut = `Undefined command: "${c}". Try "help", "bt", "n", "c", "info locals", or "p <var>".`;
+                resOut = `Undefined command: "${c}". Try "help", "r", "bt", "n", "c", "info locals", or "p <var>".`;
               }
 
               setGdbLog((prev) => [
@@ -792,11 +825,13 @@ export function TerminalPanel({
                     </button>
                   </div>
                   <span className="text-[10px] text-[var(--accent-gold)]">
-                    {currentStep
-                      ? `Step ${currentStep.step}/${steps.length} · Line ${currentStep.line}`
-                      : output
-                        ? `GDB Ready (${output.language ?? 'code'})`
-                        : 'Click Debug on code to start GDB'}
+                    {gdbExited
+                      ? 'Exited normally (type r to rerun)'
+                      : currentStep
+                        ? `Step ${currentStep.step}/${steps.length} · Line ${currentStep.line}`
+                        : output
+                          ? `GDB Ready (${output.language ?? 'code'})`
+                          : 'Click Debug on code to start GDB'}
                   </span>
                 </div>
 
@@ -863,30 +898,36 @@ export function TerminalPanel({
                   <div className="w-full shrink-0 space-y-2.5 overflow-y-auto bg-[var(--bg-surface)]/30 p-3 md:w-72 lg:w-80">
                     <div>
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-peach)]">
-                        Call Stack ({frames.length})
+                        Call Stack ({gdbExited ? 0 : frames.length})
                       </p>
-                      {frames.length === 0 ? (
+                      {gdbExited || frames.length === 0 ? (
                         <p className="mt-1 text-[10px] text-[var(--ink-muted)]">
-                          No active stack frames.
+                          {gdbExited ? 'Program exited normally.' : 'No active stack frames.'}
                         </p>
                       ) : (
                         <div className="mt-1 space-y-1">
-                          {frames.map((frame, idx) => (
-                            <div
-                              key={`${idx}-${frame.index}-${frame.file}-${frame.line ?? 0}`}
-                              className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 text-[10px]"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-[var(--accent-peach)]">
-                                  #{frame.index} {frame.fn}
-                                </span>
-                                <span className="text-[var(--ink-muted)]">
-                                  {frame.file}
-                                  {frame.line ? `:${frame.line}` : ''}
-                                </span>
+                          {frames.map((frame, idx) => {
+                            const displayLine =
+                              idx === 0 && currentStep
+                                ? currentStep.line
+                                : frame.line;
+                            return (
+                              <div
+                                key={`${idx}-${frame.index}-${frame.file}-${frame.line ?? 0}`}
+                                className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 text-[10px]"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[var(--accent-peach)]">
+                                    #{frame.index} {frame.fn}
+                                  </span>
+                                  <span className="text-[var(--ink-muted)]">
+                                    {frame.file}
+                                    {displayLine ? `:${displayLine}` : ''}
+                                  </span>
+                                </div>
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
                     </div>

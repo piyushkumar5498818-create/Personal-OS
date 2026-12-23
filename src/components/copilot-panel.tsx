@@ -212,7 +212,7 @@ export const CopilotPanel = memo(function CopilotPanel({
           ]}
           className="w-full"
         />
-        <p className="truncate font-mono text-[11px] text-[var(--text-muted)]">
+        <p className="font-mono text-[11px] leading-relaxed text-[var(--text-muted)]">
           Sending: {scopeLabel}, {lineCount} lines · {languageLabel}. Your note text is sent to Google Gemini.
         </p>
       </div>

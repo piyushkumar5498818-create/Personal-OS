@@ -533,7 +533,11 @@ export function NoteEditor({
             </button>
           ) : null}
 
-          <div className="flex items-center gap-1.5 rounded-md bg-[var(--bg-canvas)]/75 px-2.5 py-1 transition-colors hover:bg-[var(--bg-canvas)]">
+          <div
+            className={`${
+              onBackMobile ? 'hidden md:flex' : 'flex'
+            } items-center gap-1.5 rounded-md bg-[var(--bg-canvas)]/75 px-2.5 py-1 transition-colors hover:bg-[var(--bg-canvas)]`}
+          >
             <FolderIcon className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--accent-peach)]" />
             <CustomSelect
               ariaLabel="Note folder"
@@ -590,10 +594,10 @@ export function NoteEditor({
               type="button"
               onClick={openCodeSnippetModal}
               title="Open window to paste or add a code snippet"
-              className="inline-flex h-7 items-center gap-1 rounded-md px-2.5 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:text-[var(--accent-sage)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:text-[var(--accent-sage)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] sm:px-2.5"
             >
               <Code2 className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-peach)]" />
-              <span>Add Code</span>
+              <span className="hidden sm:inline">Add Code</span>
             </button>
           </div>
 
@@ -1071,8 +1075,8 @@ export function NoteEditor({
               <span className="w-[2px] bg-transparent transition-colors hover:bg-[var(--accent)]" />
             </div>
             <div
-              style={{ width: `${aiWidth}px` }}
-              className="min-h-0 w-full shrink-0 md:w-auto"
+              style={{ ['--ai-panel-w' as string]: `${aiWidth}px` }}
+              className="fixed inset-x-0 bottom-0 top-14 z-50 flex flex-col overflow-hidden rounded-t-[var(--radius-lg)] border-t border-[var(--border)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom)] md:static md:inset-auto md:z-auto md:w-[var(--ai-panel-w)] md:shrink-0 md:rounded-none md:border-t-0 md:pb-0"
             >
               <CopilotPanel
                 noteId={note.id}

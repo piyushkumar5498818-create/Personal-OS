@@ -16,6 +16,7 @@ import {
   LogIn,
   LogOut,
   MessageSquarePlus,
+  Mic,
   MoreHorizontal,
   Palette,
   PanelLeft,
@@ -23,6 +24,7 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
+  Square,
   X,
   Zap,
 } from 'lucide-react';
@@ -48,7 +50,6 @@ import { ResizeHandle } from '@/components/resize-handle';
 import {
   CaptureListSkeleton,
   Sheet,
-  StatusChip,
   Toast,
 } from '@/components/ui';
 
@@ -78,6 +79,7 @@ import {
   parseWorkspaceBackupJson,
 } from '@/lib/db/backup';
 import { reportError } from '@/lib/errors/error-bus';
+import { useDictation } from '@/lib/speech/use-dictation';
 import {
   getLinkedProviders,
   linkGoogleIdentity,
@@ -511,8 +513,16 @@ export default function HomePage() {
     [handleUpdateItem]
   );
 
+  const mobileDictation = useDictation({
+    onFinalText: (spoken) =>
+      setMobileAddTitle((prev) =>
+        prev.trim() ? `${prev.trimEnd()} ${spoken}` : spoken
+      ),
+  });
+
   function handleMobileAddSubmit(e: React.FormEvent) {
     e.preventDefault();
+    mobileDictation.stop();
     const title = mobileAddTitle.trim();
     if (!title) return;
     if (mobileAddType === 'quick') {
@@ -1155,37 +1165,45 @@ export default function HomePage() {
         }`}
       >
         <div className="flex min-w-0 items-center gap-2">
-          <button
-            type="button"
-            tabIndex={settings.showTopBar ? 0 : -1}
-            onClick={() =>
-              updateSettings({ showLeftRail: !settings.showLeftRail })
-            }
-            aria-label={
-              settings.showLeftRail
-                ? 'Hide left navigation rail'
-                : 'Show left navigation rail'
-            }
-            title="Toggle left sidebar (Cmd+B)"
-            className={`hidden h-8 w-8 items-center justify-center border transition-colors md:inline-flex ${
-              settings.showLeftRail
-                ? 'border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]'
-                : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--accent-sage)]'
+          {!settings.showLeftRail ? (
+            <button
+              type="button"
+              tabIndex={settings.showTopBar ? 0 : -1}
+              onClick={() =>
+                updateSettings({ showLeftRail: !settings.showLeftRail })
+              }
+              aria-label="Show left navigation rail"
+              title="Show left sidebar (Cmd+B)"
+              className="hidden h-8 w-8 items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--accent-sage)] transition-colors hover:text-[var(--ink-primary)] md:inline-flex"
+            >
+              <PanelLeft className="h-4 w-4 stroke-[1.5]" />
+            </button>
+          ) : null}
+
+          <div className="flex items-center gap-2 md:hidden">
+            <h1 className="font-serif text-[22px] font-semibold tracking-tight text-[var(--ink-primary)]">
+              {activeSection === 'quick'
+                ? 'Capture'
+                : activeSection === 'agenda'
+                  ? 'Today'
+                  : activeSection === 'notes'
+                    ? 'Notes'
+                    : activeSection === 'git'
+                      ? 'Git Sandbox'
+                      : 'Git Inspector'}
+            </h1>
+            {sectionCounts[activeSection] > 0 ? (
+              <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink-muted)]">
+                {sectionCounts[activeSection]}
+              </span>
+            ) : null}
+          </div>
+
+          <div
+            className={`relative ${
+              settings.showLeftRail ? 'md:hidden' : ''
             }`}
           >
-            <PanelLeft className="h-4 w-4 stroke-[1.5]" />
-          </button>
-
-          <span className="inline-flex items-center gap-1.5 font-serif text-base font-medium tracking-tight text-[var(--ink-primary)] md:hidden">
-            <img
-              src="/icon-192.png"
-              alt="Knowted logo"
-              className="h-5 w-5 rounded border border-[var(--border-hairline)] object-cover"
-            />
-            <span>Knowted</span>
-          </span>
-
-          <div className="relative">
             <button
               type="button"
               tabIndex={settings.showTopBar ? 0 : -1}
@@ -1201,7 +1219,8 @@ export default function HomePage() {
                   ? `Signed in as ${user.email ?? 'user'}. Click for sync details.`
                   : 'Sign in to enable Supabase cloud sync'
               }
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-transparent px-3 font-mono text-[11px] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+              aria-label={syncLabel}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-transparent px-2 font-mono text-[11px] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] md:h-8 md:px-2.5"
             >
               {syncState === 'synced' ? (
                 <Cloud className="h-4 w-4 stroke-[1.5] text-[var(--accent-sage)]" />
@@ -1213,7 +1232,7 @@ export default function HomePage() {
                 <CloudOff className="h-4 w-4 stroke-[1.5] text-[var(--ink-muted)]" />
               )}
               <span
-                className={
+                className={`hidden md:inline ${
                   syncState === 'synced'
                     ? 'text-[var(--accent-sage)]'
                     : syncState === 'syncing'
@@ -1221,7 +1240,7 @@ export default function HomePage() {
                       : syncState === 'error'
                         ? 'text-[var(--accent-terracotta)]'
                         : 'text-[var(--ink-muted)]'
-                }
+                }`}
               >
                 {syncLabel}
               </span>
@@ -1350,36 +1369,38 @@ export default function HomePage() {
             tabIndex={settings.showTopBar ? 0 : -1}
             onClick={() => setPaletteOpen(true)}
             aria-label="Search or run command"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-transparent text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)] sm:hidden"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-transparent text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)] md:hidden"
           >
             <Search className="h-4 w-4 stroke-[1.5]" />
           </button>
 
-          <div className="relative hidden min-w-0 flex-1 items-center sm:flex">
-            <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 stroke-[1.5] text-[var(--ink-muted)]" />
-            <input
-              ref={searchInputRef}
-              tabIndex={settings.showTopBar ? 0 : -1}
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search (/)"
-              aria-label="Search items"
-              className="h-8 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-8 pr-7 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
-            />
-            {searchQuery ? (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
-                className="absolute right-1.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-              >
-                <X className="h-3.5 w-3.5 stroke-[1.5]" />
-              </button>
-            ) : null}
-          </div>
+          {!settings.showLeftRail ? (
+            <div className="relative hidden min-w-0 max-w-sm flex-1 items-center md:flex">
+              <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 stroke-[1.5] text-[var(--ink-muted)]" />
+              <input
+                ref={searchInputRef}
+                tabIndex={settings.showTopBar ? 0 : -1}
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search (/)"
+                aria-label="Search items"
+                className="h-8 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-8 pr-7 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
+              />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-1.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                >
+                  <X className="h-3.5 w-3.5 stroke-[1.5]" />
+                </button>
+              ) : null}
+            </div>
+          ) : null}
 
-          <div className="relative">
+          <div className="relative hidden md:block">
             <button
               type="button"
               tabIndex={settings.showTopBar ? 0 : -1}
@@ -1530,7 +1551,7 @@ export default function HomePage() {
             ) : null}
           </div>
 
-          <div className="relative">
+          <div className="relative hidden md:block">
             <button
               type="button"
               tabIndex={settings.showTopBar ? 0 : -1}
@@ -1603,16 +1624,16 @@ export default function HomePage() {
                 onClick={() => void signOut()}
                 title={`Signed in as ${user.email ?? 'account'} — click to sign out`}
                 aria-label="Sign out"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-transparent px-2.5 text-xs font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+                className="hidden h-8 items-center gap-1.5 rounded-md border border-transparent px-2.5 text-xs font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] md:inline-flex"
               >
                 <LogOut className="h-4 w-4 stroke-[1.5]" />
-                <span className="hidden sm:inline">Sign out</span>
+                <span>Sign out</span>
               </button>
             ) : (
               <Link
                 href="/login"
                 tabIndex={settings.showTopBar ? 0 : -1}
-                className="inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--accent-strong)] bg-[var(--accent-strong)] px-3 text-xs font-medium text-[var(--on-accent)] hover:opacity-90"
+                className="hidden h-8 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-sm)] border border-[var(--accent-strong)] bg-[var(--accent-strong)] px-3 text-xs font-medium text-[var(--on-accent)] hover:opacity-90 md:inline-flex"
               >
                 <LogIn className="h-4 w-4 stroke-[1.5]" />
                 <span>Sign in</span>
@@ -1667,6 +1688,25 @@ export default function HomePage() {
               setProfileIsSetup(false);
               setProfileDialogOpen(true);
             }}
+            syncLabel={syncLabel}
+            syncState={
+              !user
+                ? 'local'
+                : syncState === 'synced'
+                  ? 'synced'
+                  : syncState === 'syncing'
+                    ? 'syncing'
+                    : syncState === 'error'
+                      ? 'error'
+                      : 'local'
+            }
+            onOpenSync={() => {
+              if (user) {
+                setSyncPanelOpen((prev) => !prev);
+              } else {
+                router.push('/login');
+              }
+            }}
           />
         </div>
 
@@ -1716,7 +1756,7 @@ export default function HomePage() {
                     onClick={() => handleSelectSection(nav.section)}
                     className={`inline-flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-md border px-1 text-[10px] font-medium transition-colors ${
                       isActive
-                        ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                        ? 'border-[var(--accent)]/40 bg-[var(--accent)]/15 text-[var(--accent)]'
                         : 'border-transparent text-[var(--ink-muted)] hover:bg-[var(--bg-surface)]'
                     }`}
                   >
@@ -1730,7 +1770,7 @@ export default function HomePage() {
                 type="button"
                 onClick={() => setMobileAddOpen(true)}
                 aria-label="Quick capture"
-                className="mx-auto inline-flex h-10 w-12 items-center justify-center rounded-md border border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)] shadow-none hover:opacity-90"
+                className="mx-auto inline-flex h-11 w-12 items-center justify-center rounded-lg border border-[var(--accent-strong)] bg-[var(--accent-strong)] text-[var(--on-accent)] shadow-none hover:opacity-90"
               >
                 <Plus className="h-5 w-5 stroke-[2]" />
               </button>
@@ -1740,7 +1780,7 @@ export default function HomePage() {
                 onClick={() => handleSelectSection('quick')}
                 className={`inline-flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-md border px-1 text-[10px] font-medium transition-colors ${
                   activeSection === 'quick'
-                    ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                    ? 'border-[var(--accent)]/40 bg-[var(--accent)]/15 text-[var(--accent)]'
                     : 'border-transparent text-[var(--ink-muted)] hover:bg-[var(--bg-surface)]'
                 }`}
               >
@@ -1753,7 +1793,7 @@ export default function HomePage() {
                 onClick={() => setMobileMoreOpen(true)}
                 className={`inline-flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-md border px-1 text-[10px] font-medium transition-colors ${
                   activeSection === 'git' || activeSection === 'git-inspector'
-                    ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                    ? 'border-[var(--accent)]/40 bg-[var(--accent)]/15 text-[var(--accent)]'
                     : 'border-transparent text-[var(--ink-muted)] hover:bg-[var(--bg-surface)]'
                 }`}
               >
@@ -1895,34 +1935,16 @@ export default function HomePage() {
             </div>
             </ErrorBoundary>
           </section>
-
-          {/* Desktop quiet bottom status line */}
-          <footer className="order-3 hidden h-7 shrink-0 items-center justify-between border-t border-[var(--border)] bg-[var(--bg-surface)] px-4 font-mono text-[11px] text-[var(--text-muted)] md:flex">
-            <StatusChip
-              state={
-                !user
-                  ? 'local-only'
-                  : syncState === 'synced'
-                    ? 'synced'
-                    : syncState === 'syncing'
-                      ? 'syncing'
-                      : syncState === 'error'
-                        ? 'error'
-                        : 'local-only'
-              }
-              pendingCount={pendingLocalCount}
-            />
-            <div className="flex items-center gap-3">
-              <span>{currentThemeLabel}</span>
-            </div>
-          </footer>
         </main>
       </div>
 
       {/* Mobile (+) Quick Capture Bottom Sheet */}
       <Sheet
         open={mobileAddOpen}
-        onClose={() => setMobileAddOpen(false)}
+        onClose={() => {
+          mobileDictation.stop();
+          setMobileAddOpen(false);
+        }}
         title="New Capture"
       >
         <form onSubmit={handleMobileAddSubmit}>
@@ -1948,20 +1970,58 @@ export default function HomePage() {
               </button>
             ))}
           </div>
-          <input
-            type="text"
-            autoFocus
-            value={mobileAddTitle}
-            onChange={(e) => setMobileAddTitle(e.target.value)}
-            placeholder={
-              mobileAddType === 'quick'
-                ? 'Jot a thought...'
-                : mobileAddType === 'task'
-                  ? 'Task title...'
-                  : 'Checklist item...'
-            }
-            className="mb-2.5 h-11 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
-          />
+          <div className="mb-2.5 flex items-center gap-2">
+            <input
+              type="text"
+              autoFocus
+              value={mobileAddTitle}
+              onChange={(e) => setMobileAddTitle(e.target.value)}
+              placeholder={
+                mobileAddType === 'quick'
+                  ? 'Jot a thought...'
+                  : mobileAddType === 'task'
+                    ? 'Task title...'
+                    : 'Checklist item...'
+              }
+              className="h-11 min-w-0 flex-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-base text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={mobileDictation.toggle}
+              aria-label={
+                mobileDictation.listening
+                  ? 'Stop voice dictation'
+                  : 'Start voice dictation'
+              }
+              aria-pressed={mobileDictation.listening}
+              className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border transition-colors ${
+                mobileDictation.listening
+                  ? 'border-[var(--accent-terracotta)] bg-[var(--accent-terracotta)]/15 text-[var(--accent-terracotta)]'
+                  : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text)]'
+              }`}
+            >
+              {mobileDictation.listening ? (
+                <Square className="h-4 w-4 fill-current stroke-[1.5]" />
+              ) : (
+                <Mic className="h-4 w-4 stroke-[1.5]" />
+              )}
+            </button>
+          </div>
+          {mobileDictation.listening || mobileDictation.error ? (
+            <p
+              className={`mb-2.5 font-mono text-[11px] ${
+                mobileDictation.error
+                  ? 'text-[var(--accent-terracotta)]'
+                  : 'text-[var(--accent)]'
+              }`}
+            >
+              {mobileDictation.error
+                ? mobileDictation.error
+                : mobileDictation.interimText
+                  ? `Listening: "${mobileDictation.interimText}"`
+                  : 'Listening… speak now'}
+            </p>
+          ) : null}
           {mobileAddType === 'task' ? (
             <input
               type="datetime-local"
@@ -1985,51 +2045,120 @@ export default function HomePage() {
         onClose={() => setMobileMoreOpen(false)}
         title="Tools & Settings"
       >
-        <div className="space-y-1 font-mono text-xs">
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMoreOpen(false);
-              handleSelectSection('git');
-            }}
-            className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--text)] hover:bg-[var(--bg-surface)]"
-          >
-            <GitBranch className="h-4 w-4 stroke-[1.5]" />
-            <span>Git Sandbox</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMoreOpen(false);
-              handleSelectSection('git-inspector');
-            }}
-            className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--text)] hover:bg-[var(--bg-surface)]"
-          >
-            <FolderGit2 className="h-4 w-4 stroke-[1.5]" />
-            <span>Git Inspector</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMoreOpen(false);
-              setAccessibilityOpen(true);
-            }}
-            className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--text)] hover:bg-[var(--bg-surface)]"
-          >
-            <SlidersHorizontal className="h-4 w-4 stroke-[1.5]" />
-            <span>Settings &amp; Themes</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMoreOpen(false);
-              setFeedbackOpen(true);
-            }}
-            className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--accent-peach)] hover:bg-[var(--bg-surface)]"
-          >
-            <MessageSquarePlus className="h-4 w-4 stroke-[1.5]" />
-            <span>Send Feedback</span>
-          </button>
+        <div className="space-y-3 font-mono text-xs">
+          {/* Account & Sync card */}
+          <div className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--bg-surface)] p-3">
+            <div className="min-w-0">
+              <p className="truncate font-serif text-sm font-medium text-[var(--text)]">
+                {user
+                  ? profile?.display_name || (profile ? `@${profile.handle}` : user.email)
+                  : 'Local only'}
+              </p>
+              <p className="truncate text-[11px] text-[var(--text-muted)]">
+                {user ? syncLabel : 'Sign in to sync across devices'}
+              </p>
+            </div>
+            {user ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  setProfileIsSetup(false);
+                  setProfileDialogOpen(true);
+                }}
+                className="shrink-0 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[11px] text-[var(--text)]"
+              >
+                Profile
+              </button>
+            ) : (
+              <Link
+                href="/login"
+                onClick={() => setMobileMoreOpen(false)}
+                className="shrink-0 rounded-[var(--radius-sm)] bg-[var(--accent-strong)] px-3 py-1.5 text-[11px] font-medium text-[var(--on-accent)]"
+              >
+                Sign in
+              </Link>
+            )}
+          </div>
+
+          {/* Quick Theme Switcher */}
+          <div className="flex items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--bg-surface)] p-2">
+            <span className="px-1.5 text-[11px] text-[var(--text-muted)]">Theme</span>
+            <div className="flex gap-1">
+              {(
+                [
+                  { id: 'evening', label: 'Evening' },
+                  { id: 'paper', label: 'Paper' },
+                  { id: 'system', label: 'System' },
+                ] as const
+              ).map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={(e) =>
+                    updateSettings(
+                      { theme: preset.id },
+                      { clientX: e.clientX, clientY: e.clientY }
+                    )
+                  }
+                  className={`rounded-[var(--radius-sm)] px-2.5 py-1 text-[11px] transition-colors ${
+                    settings.theme === preset.id
+                      ? 'bg-[var(--accent-strong)] text-[var(--on-accent)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                handleSelectSection('git');
+              }}
+              className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--text)] hover:bg-[var(--bg-surface)]"
+            >
+              <GitBranch className="h-4 w-4 stroke-[1.5]" />
+              <span>Git Sandbox</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                handleSelectSection('git-inspector');
+              }}
+              className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--text)] hover:bg-[var(--bg-surface)]"
+            >
+              <FolderGit2 className="h-4 w-4 stroke-[1.5]" />
+              <span>Git Inspector</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                setAccessibilityOpen(true);
+              }}
+              className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--text)] hover:bg-[var(--bg-surface)]"
+            >
+              <SlidersHorizontal className="h-4 w-4 stroke-[1.5]" />
+              <span>Settings &amp; All Themes</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                setFeedbackOpen(true);
+              }}
+              className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--accent-peach)] hover:bg-[var(--bg-surface)]"
+            >
+              <MessageSquarePlus className="h-4 w-4 stroke-[1.5]" />
+              <span>Send Feedback</span>
+            </button>
+          </div>
         </div>
       </Sheet>
 

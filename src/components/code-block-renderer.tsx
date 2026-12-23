@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Bug, Check, Copy, Play, RefreshCw } from 'lucide-react';
 import type { TerminalOutputPayload } from '@/components/terminal-panel';
 import { apiUrl } from '@/lib/api/base-url';
+import { safeRandomUUID } from '@/lib/db/indexeddb';
 import { tokenizeCodeVerbatim, type TokenKind } from '@/lib/code/highlight';
 
 type BodySegment =
@@ -258,7 +259,7 @@ function VerbatimCodeBlock({
 
   async function handleRun(debug = false) {
     if (isHtmlOrCss) {
-      const id = crypto.randomUUID();
+      const id = safeRandomUUID();
       const kind = langLower === 'html' ? 'html' : 'css';
       const srcDoc = buildSandboxedWebDoc(kind, code, id);
       if (onOpenHtmlPreview) {
@@ -274,7 +275,7 @@ function VerbatimCodeBlock({
     }
 
     if (isJs) {
-      const id = crypto.randomUUID();
+      const id = safeRandomUUID();
       setSandboxRunId(id);
       const srcDoc = buildSandboxedWebDoc('js', code, id);
       setInlinePreviewDoc(srcDoc);

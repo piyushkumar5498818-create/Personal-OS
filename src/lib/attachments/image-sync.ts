@@ -6,6 +6,7 @@ import {
   markAttachmentBlobSynced,
   nowUtc,
   putAttachmentBlob,
+  safeRandomUUID,
   updateLocalItem,
 } from '@/lib/db/indexeddb';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
@@ -88,7 +89,7 @@ export async function savePastedImageLocally(
   userId: string | null
 ): Promise<NoteAttachment> {
   const compressed = await compressImageBlob(file);
-  const id = crypto.randomUUID();
+  const id = safeRandomUUID();
   const ext = compressed.mimeType === 'image/jpeg' ? 'jpg' : 'webp';
   const ownerPrefix = userId ?? 'local';
   const storagePath = `${ownerPrefix}/${noteId}/${id}.${ext}`;

@@ -43,6 +43,9 @@ interface LeftNavRailProps {
   onExportBackup?: () => void;
   profile?: UserProfile | null;
   onOpenProfile?: () => void;
+  syncLabel?: string;
+  syncState?: 'local' | 'syncing' | 'synced' | 'error';
+  onOpenSync?: () => void;
 }
 
 function SectionIcon({ section }: { section: NavSection }) {
@@ -79,6 +82,9 @@ export const LeftNavRail = memo(function LeftNavRail({
   onExportBackup,
   profile,
   onOpenProfile,
+  syncLabel = 'Local only',
+  syncState = 'local',
+  onOpenSync,
 }: LeftNavRailProps) {
   const isFloating = !pinned;
   const isVisible = pinned || hovered;
@@ -170,19 +176,21 @@ export const LeftNavRail = memo(function LeftNavRail({
                   onClick={() => onSelectSection(entry.section)}
                   className={`flex min-h-[34px] w-full items-center justify-between rounded-md border px-2.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] ${
                     isActive
-                      ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
-                      : 'border-transparent text-[var(--ink-primary)] hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)]'
+                      ? 'border-[var(--border-hairline)] border-l-2 border-l-[var(--accent)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]'
+                      : 'border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
-                    <SectionIcon section={entry.section} />
+                    <span className={isActive ? 'text-[var(--accent)]' : ''}>
+                      <SectionIcon section={entry.section} />
+                    </span>
                     <span>{entry.label}</span>
                   </span>
                   {count > 0 ? (
                     <span
                       className={`font-mono text-[11px] ${
                         isActive
-                          ? 'text-[var(--on-accent)] opacity-90'
+                          ? 'text-[var(--ink-primary)]'
                           : 'text-[var(--ink-muted)]'
                       }`}
                     >
@@ -297,10 +305,44 @@ export const LeftNavRail = memo(function LeftNavRail({
                 <p className="truncate text-[12px] font-medium text-[var(--text)]">
                   {profile.display_name || profile.handle}
                 </p>
-                <p className="truncate font-mono text-[10px] text-[var(--text-muted)]">
-                  @{profile.handle}
-                </p>
+                <div className="flex items-center gap-1.5 font-mono text-[10px] text-[var(--text-muted)]">
+                  <span className="truncate">@{profile.handle}</span>
+                  <span
+                    className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
+                      syncState === 'synced'
+                        ? 'bg-[var(--accent)]'
+                        : syncState === 'syncing'
+                          ? 'bg-[var(--warning)]'
+                          : syncState === 'error'
+                            ? 'bg-[var(--danger)]'
+                            : 'bg-[var(--ink-muted)]'
+                    }`}
+                  />
+                </div>
               </div>
+            </button>
+          ) : onOpenSync ? (
+            <button
+              type="button"
+              tabIndex={isVisible ? 0 : -1}
+              onClick={onOpenSync}
+              className="mt-2 flex w-full items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-2 font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)]"
+            >
+              <span className="flex items-center gap-2">
+                <span
+                  className={`inline-block h-2 w-2 rounded-full ${
+                    syncState === 'synced'
+                      ? 'bg-[var(--accent)]'
+                      : syncState === 'syncing'
+                        ? 'bg-[var(--warning)]'
+                        : syncState === 'error'
+                          ? 'bg-[var(--danger)]'
+                          : 'bg-[var(--ink-muted)]'
+                  }`}
+                />
+                <span>{syncLabel}</span>
+              </span>
+              <span className="text-[10px] text-[var(--accent)]">Sync</span>
             </button>
           ) : null}
         </div>

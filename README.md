@@ -54,12 +54,13 @@ Run through each test case below and report anything broken or confusing via **â
 - [ ] Verify **Overdue** items are collapsed by default in terracotta (`Show` / `Hide`), **Due today** shows your scheduled tasks, and **Calendar** lists Google Calendar events *(if connected)*.
 - [ ] Switch to the **Upcoming** tab (`Month`, `Week`, `Day`, `List`) and drag/drop or resize a deadline block to reschedule it.
 
-#### 3. Notes, Folder Import & Code Runner
+#### 3. Notes, Folder Import, Code Runner & GDB Debugger
 - [ ] Click **Notes** in the left sidebar.
-- [ ] Click **Import** in the folder tree and upload any local folder containing `.cpp`, `.c`, `.py`, `.js`, `.html`, `.css`, `.md`, or `.txt` files.
+- [ ] Paste raw `C++`, `Python`, `HTML`, `CSS`, or `JS` code straight into a note (no ```` ```cpp ```` wrapper needed) â€” or click **`Add Code`** in the toolbar to open the **Add Code Snippet** window.
+- [ ] Click **Import** in the folder tree to upload any local folder containing `.cpp`, `.c`, `.py`, `.js`, `.html`, `.css`, `.md`, or `.txt` files, and verify Line 1 in the editor starts directly at your code without visible markdown fences.
 - [ ] Switch between **Edit**, **Split**, and **Preview**.
-- [ ] Click **Run** on a `C`, `C++`, `Python`, or `JS` code block to run it in the bottom **Terminal** drawer (`Esc` closes).
-- [ ] Click **Preview** on an `HTML` or `CSS` block to render live output.
+- [ ] Click **Run** on a `C`, `C++`, `Python`, or `JS` block to execute it in the bottom **Terminal** (`Esc` closes), or **Preview** on an `HTML` / `CSS` block.
+- [ ] Click line numbers in the gutter to set breakpoints, click **Debug**, and test **Step Over (`n`)**, **Continue (`c`)**, and `r` (rerun) until `[Inferior 1 exited normally]`.
 - [ ] Paste an image (`Cmd+V` / `Ctrl+V`) inside the editor and confirm it attaches under the title.
 - [ ] Use `ArrowUp` / `ArrowDown` on the note list to move between notes by keyboard.
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, memo, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bold,
@@ -10,20 +10,21 @@ import {
   ChevronRight,
   Code2,
   Copy,
-  Eye,
+  FileCode2,
   Folder as FolderIcon,
   FolderInput,
   FolderPlus,
-  Heading,
   Italic,
   LayoutGrid,
   List,
   Mic,
   Pin,
   Plus,
+  Sparkles,
   Square,
   Trash2,
 } from 'lucide-react';
+import { UnifiedNoteEditor } from '@/components/unified-note-editor';
 import { formatTimestamp } from '@/lib/items/constants';
 import { useDictation } from '@/lib/speech/use-dictation';
 import { EmptyState } from '@/components/ui';
@@ -410,7 +411,7 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
   });
   const [viewMode, setViewMode] = useState<'split' | 'gallery'>('split');
   const [visibleLimit, setVisibleLimit] = useState(80);
-  const [editorMode, setEditorMode] = useState<'edit' | 'clean'>('edit');
+  const [editorMode, setEditorMode] = useState<'live' | 'raw'>('live');
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
     () => new Set()
@@ -485,7 +486,7 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
     const newId = onCreateQuickNote('Untitled Note', '', selectedFolderId);
     setSelectedId(newId);
     setMobileEditorOpen(true);
-    setEditorMode('edit');
+    setEditorMode('live');
     if (viewMode === 'gallery') setViewMode('split');
   }
 
@@ -503,7 +504,7 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
 
   function insertFormat(prefix: string, suffix = '') {
     if (!activeNote || !textareaRef.current) return;
-    setEditorMode('edit');
+    setEditorMode('raw');
     const el = textareaRef.current;
     const start = el.selectionStart;
     const end = el.selectionEnd;
@@ -536,8 +537,24 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
     const wrapped = `${prefix}\`\`\`${detectedLang}\n${pasted.trimEnd()}\n\`\`\`\n`;
     const nextBody = body.slice(0, start) + wrapped + body.slice(end);
     onUpdateItem(activeNote.id, { body: nextBody });
-    setEditorMode('clean');
+    setEditorMode('live');
   }
+
+  const activeNoteRef = useRef(activeNote);
+  useEffect(() => {
+    activeNoteRef.current = activeNote;
+  }, [activeNote]);
+
+  const noteBodyDictation = useDictation({
+    onFinalText: (spoken) => {
+      const target = activeNoteRef.current;
+      if (!target) return;
+      const next = target.body.trim()
+        ? `${target.body.trimEnd()} ${spoken}`
+        : spoken;
+      onUpdateItem(target.id, { body: next });
+    },
+  });
 
   function toggleChecklistLine(lineIndex: number) {
     if (!activeNote) return;
@@ -908,9 +925,7 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
               >
                 {dictation.error
                   ? dictation.error
-                  : dictation.interimText
-                    ? `Listening: "${dictation.interimText}"`
-                    : 'Listening… speak now'}
+                  : dictation.interimText || 'Listening…'}
               </p>
             ) : null}
             {captureDraft.trim() ? (
@@ -1182,71 +1197,116 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
                     </button>
                     <button
                       type="button"
-                      onClick={() => insertFormat('## ')}
-                      title="Heading"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        if (editorMode === 'live') {
+                          document.execCommand('bold');
+                        } else {
+                          insertFormat('**', '**');
+                        }
+                      }}
+                      title="Bold (Cmd+B)"
                       className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]"
                     >
-                      <Heading className="h-3.5 w-3.5 stroke-[1.5]" />
+                      <Bold className="h-3.5 w-3.5 stroke-[2]" />
                     </button>
                     <button
                       type="button"
-                      onClick={() => insertFormat('**', '**')}
-                      title="Bold"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        if (editorMode === 'live') {
+                          document.execCommand('italic');
+                        } else {
+                          insertFormat('*', '*');
+                        }
+                      }}
+                      title="Italic (Cmd+I)"
                       className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]"
                     >
-                      <Bold className="h-3.5 w-3.5 stroke-[1.5]" />
+                      <Italic className="h-3.5 w-3.5 stroke-[2]" />
                     </button>
                     <button
                       type="button"
-                      onClick={() => insertFormat('*', '*')}
-                      title="Italic"
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]"
-                    >
-                      <Italic className="h-3.5 w-3.5 stroke-[1.5]" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => insertFormat('\n```cpp\n', '\n```\n')}
-                      title="Code block"
+                      onClick={() => {
+                        if (!activeNote) return;
+                        const next = `${activeNote.body.trimEnd()}${activeNote.body.trim() ? '\n\n' : ''}\`\`\`cpp\n\n\`\`\``;
+                        onUpdateItem(activeNote.id, { body: next });
+                      }}
+                      title="Insert code snippet"
                       className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]"
                     >
                       <Code2 className="h-3.5 w-3.5 stroke-[1.5]" />
                     </button>
                     <button
                       type="button"
-                      onClick={() => insertFormat('\n- [ ] ')}
+                      onClick={() => {
+                        if (!activeNote) return;
+                        const next = `${activeNote.body.trimEnd()}${activeNote.body.trim() ? '\n' : ''}- [ ] `;
+                        onUpdateItem(activeNote.id, { body: next });
+                      }}
                       title="Add checklist item"
                       className="inline-flex h-7 items-center gap-1 rounded-lg border border-transparent px-2 font-mono text-[11px] text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--accent-sage)]"
                     >
                       <CheckSquare className="h-3.5 w-3.5 stroke-[1.5]" />
-                      <span>Checklist</span>
+                      <span className="hidden sm:inline">Checklist</span>
                     </button>
                   </div>
 
                   <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={noteBodyDictation.toggle}
+                      aria-label={
+                        noteBodyDictation.listening
+                          ? 'Stop voice dictation'
+                          : 'Start voice dictation'
+                      }
+                      aria-pressed={noteBodyDictation.listening}
+                      title={
+                        noteBodyDictation.listening
+                          ? 'Stop dictation'
+                          : 'Dictate into note'
+                      }
+                      className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 font-mono text-[10px] transition-colors ${
+                        noteBodyDictation.listening
+                          ? 'border-[var(--accent-terracotta)] bg-[var(--accent-terracotta)]/15 text-[var(--accent-terracotta)]'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      {noteBodyDictation.listening ? (
+                        <Square className="h-2.5 w-2.5 fill-current" />
+                      ) : (
+                        <Mic className="h-3 w-3" />
+                      )}
+                      <span className="hidden sm:inline">
+                        {noteBodyDictation.listening ? 'Stop' : 'Dictate'}
+                      </span>
+                    </button>
+
                     <div className="flex items-center gap-0.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 font-mono text-[10px]">
                       <button
                         type="button"
-                        onClick={() => setEditorMode('edit')}
-                        className={`rounded-md px-2 py-0.5 ${
-                          editorMode === 'edit'
+                        onClick={() => setEditorMode('live')}
+                        className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 ${
+                          editorMode === 'live'
                             ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
                             : 'text-[var(--ink-muted)]'
                         }`}
                       >
-                        Edit
+                        <Sparkles className="h-2.5 w-2.5" />
+                        <span>Live</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => setEditorMode('clean')}
+                        onClick={() => setEditorMode('raw')}
                         className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 ${
-                          editorMode === 'clean'
+                          editorMode === 'raw'
                             ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
                             : 'text-[var(--ink-muted)]'
                         }`}
                       >
-                        <Eye className="h-3 w-3" />
-                        <span>Clean View</span>
+                        <FileCode2 className="h-2.5 w-2.5" />
+                        <span>Raw</span>
                       </button>
                     </div>
 
@@ -1295,11 +1355,28 @@ export const AppleNotesQuick = memo(function AppleNotesQuick({
                     className="mt-1 bg-transparent font-serif text-xl font-medium text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
                   />
 
-                  {editorMode === 'clean' ? (
-                    <div className="mt-3">
-                      <CleanAppleNoteBody
+                  {noteBodyDictation.listening || noteBodyDictation.error ? (
+                    <p
+                      className={`mt-1.5 font-mono text-[11px] ${
+                        noteBodyDictation.error
+                          ? 'text-[var(--accent-terracotta)]'
+                          : 'text-[var(--accent-sage)]'
+                      }`}
+                    >
+                      {noteBodyDictation.error
+                        ? noteBodyDictation.error
+                        : noteBodyDictation.interimText || 'Listening…'}
+                    </p>
+                  ) : null}
+
+                  {editorMode === 'live' ? (
+                    <div className="-mx-4 mt-2 flex-1">
+                      <UnifiedNoteEditor
                         body={activeNote.body}
-                        onToggleChecklist={toggleChecklistLine}
+                        onChangeBody={(nextBody) =>
+                          onUpdateItem(activeNote.id, { body: nextBody })
+                        }
+                        showLineNumbers={false}
                       />
                     </div>
                   ) : (

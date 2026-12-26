@@ -2,11 +2,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft,
   Columns2,
   FilePlus,
   FileText,
-  Folder as FolderIcon,
   Globe,
   PanelLeft,
   Plus,
@@ -14,10 +12,9 @@ import {
   X,
 } from 'lucide-react';
 import type { HtmlPreviewPayload } from '@/components/code-block-renderer';
-import { FolderTree } from '@/components/folder-tree';
 import { NoteEditor } from '@/components/note-editor';
+import { NotesNavigator } from '@/components/notes-navigator';
 import { ResizeHandle } from '@/components/resize-handle';
-import { EmptyState } from '@/components/ui';
 import dynamic from 'next/dynamic';
 import type { TerminalOutputPayload } from '@/components/terminal-panel';
 
@@ -25,8 +22,7 @@ const TerminalPanel = dynamic(
   () => import('@/components/terminal-panel').then((m) => m.TerminalPanel),
   { ssr: false }
 );
-import { formatTimestamp } from '@/lib/items/constants';
-import { buildFolderPath, type FolderSelection } from '@/lib/items/folders';
+import { type FolderSelection } from '@/lib/items/folders';
 import { useAnimatedPresence } from '@/lib/ui/use-animated-presence';
 import type { Folder, Item } from '@/lib/types/item';
 
@@ -99,8 +95,6 @@ export function NotesWorkspace({
   onUpdateNote,
   onDeleteNote,
   onCreateFolder,
-  onRenameFolder,
-  onDeleteFolder,
   onImportDirectory,
   onActiveNoteChange,
   autoSave = true,
@@ -113,7 +107,6 @@ export function NotesWorkspace({
   const [openNoteIds, setOpenNoteIds] = useState<string[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
-  const [mobileView, setMobileView] = useState<'folders' | 'list'>('folders');
   const [mobileEditorTab, setMobileEditorTab] = useState<
     'note' | 'terminal' | 'preview'
   >('note');
@@ -121,7 +114,6 @@ export function NotesWorkspace({
   const navigatorPresence = useAnimatedPresence(showNavigator, 320);
   const [importing, setImporting] = useState(false);
   const [importStatus, setImportStatus] = useState<string | null>(null);
-  const [visibleLimit, setVisibleLimit] = useState(60);
 
   // VS Code HTML/CSS Preview tab & split state
   const [htmlPreview, setHtmlPreview] = useState<HtmlPreviewPayload | null>(
@@ -141,14 +133,6 @@ export function NotesWorkspace({
     () => folders.filter((f) => f.section === 'notes'),
     [folders]
   );
-
-  const folderPathMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const f of noteFolders) {
-      map.set(f.id, buildFolderPath(noteFolders, f.id));
-    }
-    return map;
-  }, [noteFolders]);
 
   const notesById = useMemo(
     () => new Map(notes.map((n) => [n.id, n])),
@@ -287,25 +271,6 @@ export function NotesWorkspace({
     window.addEventListener('pointerup', onUp);
   }
 
-  function handleNavigatorSplitDrag(e: React.PointerEvent<HTMLDivElement>) {
-    e.preventDefault();
-    const startY = e.clientY;
-    const startH = navigatorSplitHeight;
-
-    function onMove(ev: PointerEvent) {
-      const delta = ev.clientY - startY;
-      onNavigatorSplitHeightChange?.(
-        Math.min(480, Math.max(120, Math.round(startH + delta)))
-      );
-    }
-    function onUp() {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    }
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  }
-
   return (
     <div
       className={`flex h-full min-h-0 flex-col gap-2 p-1.5 md:p-2.5 ${
@@ -331,216 +296,32 @@ export function NotesWorkspace({
                   : `${explorerWidth}px`,
               } as React.CSSProperties
             }
-            className={`flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-2xl border bg-[var(--bg-surface)]/45 transition-[width,transform,opacity,border-color] duration-[340ms] ease-[cubic-bezier(0.22,1,0.36,1)] md:w-[var(--explorer-w)] md:flex-none md:shrink-0 ${
+            className={`flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[var(--radius-md)] border bg-[var(--bg-surface)]/45 transition-[width,transform,opacity,border-color] duration-[340ms] ease-[cubic-bezier(0.22,1,0.36,1)] md:w-[var(--explorer-w)] md:flex-none md:shrink-0 ${
               navigatorPresence.closing
                 ? 'pointer-events-none border-transparent opacity-0 ' +
                   (navigatorSide === 'right' ? 'translate-x-5' : '-translate-x-5')
-                : 'border-[var(--border-hairline)] opacity-100 translate-x-0'
+                : 'border-[var(--border)] opacity-100 translate-x-0'
             }`}
           >
-            {/* Mobile-only 2-tab switcher: Folders vs Notes list (no stacked clutter) */}
-            <div className="flex shrink-0 items-center border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] md:hidden">
-              <button
-                type="button"
-                onClick={() => setMobileView('folders')}
-                className={`flex-1 py-2.5 font-mono text-xs font-medium transition-colors ${
-                  mobileView === 'folders'
-                    ? 'border-b-2 border-[var(--accent-sage)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]'
-                    : 'text-[var(--ink-muted)]'
-                }`}
-              >
-                Folders
-              </button>
-              <button
-                type="button"
-                onClick={() => setMobileView('list')}
-                className={`flex-1 py-2.5 font-mono text-xs font-medium transition-colors ${
-                  mobileView === 'list'
-                    ? 'border-b-2 border-[var(--accent-sage)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]'
-                    : 'text-[var(--ink-muted)]'
-                }`}
-              >
-                Notes ({visibleNotes.length})
-              </button>
-            </div>
-
-            <div
-              className={
-                mobileView === 'folders'
-                  ? 'flex min-h-0 flex-1 flex-col md:block md:flex-none'
-                  : 'hidden md:block'
+            <NotesNavigator
+              notes={notes}
+              folders={folders}
+              selectedFolder={selectedFolder}
+              onSelectFolder={setSelectedFolder}
+              activeNoteId={activeNote?.id ?? null}
+              onOpenNote={openNoteTab}
+              onCreateNote={handleCreateNoteInFolder}
+              onDeleteNote={onDeleteNote}
+              onCreateFolder={onCreateFolder}
+              onImportDirectory={(files, targetParentId) =>
+                void handleImport(files, targetParentId)
               }
-            >
-              <FolderTree
-                section="notes"
-                folders={noteFolders}
-                items={notes}
-                selectedFolder={selectedFolder}
-                onSelectFolder={(sel) => {
-                  setSelectedFolder(sel);
-                  setVisibleLimit(60);
-                  setMobileView('list');
-                }}
-                onCreateFolder={onCreateFolder}
-                onRenameFolder={onRenameFolder}
-                onDeleteFolder={(folderId) => {
-                  if (selectedFolder === folderId) {
-                    setSelectedFolder('all');
-                  }
-                  onDeleteFolder(folderId);
-                }}
-                onCreateItemInFolder={handleCreateNoteInFolder}
-                onImportDirectory={(files, targetParentId) =>
-                  void handleImport(files, targetParentId)
-                }
-                importing={importing}
-                compact={explorerWidth < 255}
-                fullHeightMobile
-                desktopHeight={navigatorSplitHeight}
-                onHideNavigator={onToggleNavigator}
-                onDragStartNavigator={() => setDraggingNavPane(true)}
-                itemNoun="Note"
-              />
-            </div>
-
-            {onNavigatorSplitHeightChange ? (
-              <div
-                role="separator"
-                aria-orientation="horizontal"
-                aria-label="Resize Navigator folders and notes list"
-                onPointerDown={handleNavigatorSplitDrag}
-                className="hidden h-[6px] shrink-0 cursor-row-resize items-center justify-center md:flex"
-              >
-                <span className="h-[2px] w-10 rounded-full bg-[var(--border-hairline)] transition-colors hover:bg-[var(--accent-sage)]" />
-              </div>
-            ) : null}
-
-            {importStatus ? (
-              <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 font-mono text-[11px] text-[var(--accent-sage)]">
-                <span className="truncate">{importStatus}</span>
-                <button
-                  type="button"
-                  onClick={() => setImportStatus(null)}
-                  aria-label="Dismiss import message"
-                  className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                >
-                  <X className="h-3 w-3 stroke-[1.5]" />
-                </button>
-              </div>
-            ) : null}
-
-            <div
-              className={`${
-                mobileView === 'list' ? 'flex' : 'hidden md:flex'
-              } items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-3 py-1.5`}
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setMobileView('folders')}
-                  className="inline-flex h-7 shrink-0 items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 font-mono text-[11px] text-[var(--ink-primary)] md:hidden"
-                >
-                  <ArrowLeft className="h-3 w-3 stroke-[1.5]" />
-                  <span>Folders</span>
-                </button>
-                <span className="truncate font-mono text-[11px] text-[var(--ink-muted)]">
-                  {selectedFolder === 'all'
-                    ? 'All Notes'
-                    : selectedFolder === 'root'
-                      ? 'Root Directory'
-                      : folderPathMap.get(selectedFolder) ?? 'Folder'}
-                </span>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <span className="font-mono text-[11px] text-[var(--ink-muted)]">
-                  {visibleNotes.length}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleCreateNoteInFolder(targetCreateFolderId)}
-                  className="inline-flex h-7 items-center gap-1 border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-2 font-mono text-[11px] text-[var(--on-accent)] md:hidden"
-                >
-                  <FilePlus className="h-3 w-3 stroke-[1.5]" />
-                  <span>New</span>
-                </button>
-              </div>
-            </div>
-
-            <div
-              className={`${
-                mobileView === 'list' ? 'block' : 'hidden md:block'
-              } min-h-0 flex-1 overflow-y-auto divide-y divide-[var(--border-hairline)]`}
-            >
-              {visibleNotes.length === 0 ? (
-                <div className="p-3">
-                  <EmptyState
-                    title="No notes here"
-                    description="Create a note in this folder or import files from your computer."
-                    actionLabel="New Note"
-                    onAction={() => handleCreateNoteInFolder(targetCreateFolderId)}
-                  />
-                </div>
-              ) : (
-                <>
-                  {visibleNotes.slice(0, visibleLimit).map((note) => {
-                    const isSelected = activeNote?.id === note.id;
-                    const folderLabel = note.folder_id
-                      ? folderPathMap.get(note.folder_id) ?? null
-                      : null;
-                    return (
-                      <button
-                        key={note.id}
-                        type="button"
-                        onClick={() => openNoteTab(note.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'ArrowDown') {
-                            e.preventDefault();
-                            (e.currentTarget.nextElementSibling as HTMLElement | null)?.focus();
-                          } else if (e.key === 'ArrowUp') {
-                            e.preventDefault();
-                            (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus();
-                          } else if (e.key === 'Delete' || e.key === 'Backspace') {
-                            e.preventDefault();
-                            onDeleteNote(note);
-                          }
-                        }}
-                        className={`kt-row-enter block w-full px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)] ${
-                          isSelected
-                            ? 'bg-[var(--bg-surface)] border-l-2 border-l-[var(--accent-strong)]'
-                            : 'hover:bg-[var(--bg-surface)]'
-                        }`}
-                      >
-                        <p className="truncate font-serif text-sm font-medium text-[var(--ink-primary)]">
-                          {note.title || 'Untitled note'}
-                        </p>
-                        <p className="mt-0.5 line-clamp-1 font-sans text-xs text-[var(--ink-muted)]">
-                          {note.body || 'Empty note'}
-                        </p>
-                        <div className="mt-1 flex items-center gap-2 font-mono text-[10px] text-[var(--ink-muted)]">
-                          <span>{formatTimestamp(note.updated_at)}</span>
-                          {folderLabel ? (
-                            <span className="inline-flex items-center gap-1 truncate text-[var(--accent-peach)]">
-                              <FolderIcon className="h-2.5 w-2.5 shrink-0 stroke-[1.5]" />
-                              <span className="truncate">{folderLabel}</span>
-                            </span>
-                          ) : null}
-                        </div>
-                      </button>
-                    );
-                  })}
-                  {visibleNotes.length > visibleLimit ? (
-                    <button
-                      type="button"
-                      onClick={() => setVisibleLimit((prev) => prev + 60)}
-                      className="block w-full py-2.5 text-center font-mono text-[11px] text-[var(--accent-sage)] hover:bg-[var(--bg-surface)]"
-                    >
-                      Show 60 more ({visibleNotes.length - visibleLimit}{' '}
-                      remaining)
-                    </button>
-                  ) : null}
-                </>
-              )}
-            </div>
+              importing={importing}
+              importStatus={importStatus}
+              onDismissImportStatus={() => setImportStatus(null)}
+              onHideNavigator={onToggleNavigator}
+              externalSearchQuery={searchQuery}
+            />
           </div>
 
           {showNavigator ? (

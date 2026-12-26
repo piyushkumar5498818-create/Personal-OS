@@ -33,7 +33,9 @@ import { AgendaView } from '@/components/agenda-view';
 import { CommandPalette } from '@/components/command-palette';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { ErrorToast } from '@/components/error-toast';
-import { AppleNotesQuick } from '@/components/apple-notes-quick';
+import { CaptureHome } from '@/components/capture/capture-home';
+import { MacCaptureWindow } from '@/components/capture/mac-capture-window';
+import type { CaptureMode } from '@/lib/speech/parse-voice-capture';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FeedbackModal } from '@/components/feedback-modal';
@@ -144,6 +146,12 @@ export default function HomePage() {
   const [hydrated, setHydrated] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [activeSection, setActiveSection] = useState<NavSection>('quick');
+  const appliedLandingRef = useRef(false);
+  useEffect(() => {
+    if (!hydrated || appliedLandingRef.current) return;
+    appliedLandingRef.current = true;
+    setActiveSection(settings.defaultLandingView);
+  }, [hydrated, settings.defaultLandingView]);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [profileDialogOpen, setProfileDialogOpen] = useState(false);
   const [profileIsSetup, setProfileIsSetup] = useState(false);
@@ -164,6 +172,19 @@ export default function HomePage() {
   const moreMenuPresence = useAnimatedPresence(moreMenuOpen, 260);
   const [mobileAddOpen, setMobileAddOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [macFloatOpen, setMacFloatOpen] = useState(false);
+  const [androidGestureMode, setAndroidGestureMode] = useState<
+    'off' | 'volume_down' | 'volume_up'
+  >(() => {
+    if (typeof window === 'undefined') return 'off';
+    const saved = window.localStorage.getItem('knowted:android-gesture');
+    return saved === 'volume_down' || saved === 'volume_up' ? saved : 'off';
+  });
+  const [gesturePermNote, setGesturePermNote] = useState<string | null>(null);
+  const [captureUndoState, setCaptureUndoState] = useState<{
+    item: Item;
+    timerId: number;
+  } | null>(null);
   const [mobileAddType, setMobileAddType] = useState<'quick' | 'task' | 'shopping'>('quick');
   const [mobileAddTitle, setMobileAddTitle] = useState('');
   const [mobileAddDue, setMobileAddDue] = useState('');
@@ -376,45 +397,7 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    function isTypingTarget(target: EventTarget | null): boolean {
-      if (!(target instanceof HTMLElement)) return false;
-      const tag = target.tagName;
-      return (
-        tag === 'INPUT' ||
-        tag === 'TEXTAREA' ||
-        tag === 'SELECT' ||
-        target.isContentEditable
-      );
-    }
-
     function handleKeyDown(e: KeyboardEvent) {
-      const sc = settings.shortcuts;
-      const keyLower = e.key.toLowerCase();
-
-      if ((e.metaKey || e.ctrlKey) && keyLower === sc.openPalette) {
-        e.preventDefault();
-        setPaletteOpen((prev) => !prev);
-        return;
-      }
-
-      if ((e.metaKey || e.ctrlKey) && keyLower === sc.toggleLeftRail) {
-        e.preventDefault();
-        updateSettings({ showLeftRail: !settings.showLeftRail });
-        return;
-      }
-
-      if ((e.metaKey || e.ctrlKey) && keyLower === sc.toggleRightRail) {
-        e.preventDefault();
-        updateSettings({ showRightRail: !settings.showRightRail });
-        return;
-      }
-
-      if ((e.metaKey || e.ctrlKey) && keyLower === sc.openSettings) {
-        e.preventDefault();
-        setAccessibilityOpen((prev) => !prev);
-        return;
-      }
-
       if (e.key === 'Escape') {
         if (accessibilityOpen) {
           e.preventDefault();
@@ -431,45 +414,11 @@ export default function HomePage() {
           return;
         }
       }
-
-      if (
-        paletteOpen ||
-        accessibilityOpen ||
-        isTypingTarget(e.target) ||
-        e.metaKey ||
-        e.ctrlKey ||
-        e.altKey
-      ) {
-        return;
-      }
-
-      const key = e.key.toLowerCase();
-      if (key === sc.quickCapture) {
-        e.preventDefault();
-        focusCapture('quick');
-      } else if (key === sc.tasksView) {
-        e.preventDefault();
-        setActiveSection('agenda');
-      } else if (key === sc.agendaToggle) {
-        e.preventDefault();
-        setActiveSection((prev) => (prev === 'agenda' ? 'notes' : 'agenda'));
-      } else if (key === sc.focusSearch) {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-      }
     }
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [
-    paletteOpen,
-    accessibilityOpen,
-    focusCapture,
-    settings.showLeftRail,
-    settings.showRightRail,
-    settings.shortcuts,
-    updateSettings,
-  ]);
+  }, [paletteOpen, accessibilityOpen]);
 
   function syncTaskInBackground(item: Item) {
     if (!user?.id) return;
@@ -801,6 +750,111 @@ export default function HomePage() {
       noteCount: result.newNotes.length,
       skippedCount: result.skippedCount,
       rootFolderId: importedRoot?.id ?? null,
+    };
+  }
+
+  function handleSaveVoiceCapture(input: {
+    text: string;
+    type: CaptureMode;
+    dueAt: string | null;
+  }) {
+    const nextItem = buildOptimisticItem({
+      type: input.type,
+      title: input.text,
+      body: '',
+      due_at: input.dueAt,
+      user_id: user?.id ?? null,
+    });
+    setItems((prev) => [nextItem, ...prev]);
+    void persistItem(nextItem).then(() => triggerPush());
+
+    if (captureUndoState) window.clearTimeout(captureUndoState.timerId);
+    const timerId = window.setTimeout(() => setCaptureUndoState(null), 5000);
+    setCaptureUndoState({ item: nextItem, timerId });
+  }
+
+  function handleUndoVoiceCapture() {
+    if (!captureUndoState) return;
+    window.clearTimeout(captureUndoState.timerId);
+    const target = captureUndoState.item;
+    setCaptureUndoState(null);
+    setItems((prev) => prev.filter((it) => it.id !== target.id));
+    void softDeleteLocalItem(target.id).then(() => triggerPush());
+  }
+
+  function handleSetAndroidGestureMode(
+    nextMode: 'off' | 'volume_down' | 'volume_up'
+  ) {
+    setAndroidGestureMode(nextMode);
+    updateSettings({ androidGestureMode: nextMode });
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('knowted:android-gesture', nextMode);
+      const bridge = (
+        window as unknown as {
+          KnowtedPermissions?: { setVolumeGestureMode?: (m: string) => void };
+        }
+      ).KnowtedPermissions;
+      bridge?.setVolumeGestureMode?.(nextMode);
+    }
+  }
+
+  async function handleRequestCapturePermissions(): Promise<{
+    platform: 'android' | 'macos' | 'windows' | 'web';
+    opened: boolean;
+    message: string;
+  }> {
+    // 1. Request microphone permission via browser/WebView first
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.mediaDevices?.getUserMedia
+    ) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+        });
+        stream.getTracks().forEach((t) => t.stop());
+      } catch {
+        return {
+          platform: 'web',
+          opened: false,
+          message:
+            'Microphone permission denied. Enable Microphone in system/browser settings.',
+        };
+      }
+    }
+
+    // 2. Native Capacitor Android Accessibility + Overlay permission prompt
+    if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+      const bridge = (
+        window as unknown as {
+          KnowtedPermissions?: { openAccessibilitySettings?: () => void };
+        }
+      ).KnowtedPermissions;
+      bridge?.openAccessibilitySettings?.();
+      return {
+        platform: 'android',
+        opened: Boolean(bridge?.openAccessibilitySettings),
+        message:
+          'Microphone enabled. Turn on Knowted Volume Gesture in Android Accessibility Settings.',
+      };
+    }
+
+    // 3. Native Tauri (macOS Fn / Windows Ctrl) Accessibility prompt
+    if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+      try {
+        const { invoke } = await import('@tauri-apps/api/core');
+        const msg = await invoke<string>('open_gesture_permissions');
+        return { platform: 'macos', opened: true, message: msg };
+      } catch {
+        // fallback below
+      }
+    }
+
+    return {
+      platform: 'web',
+      opened: false,
+      message:
+        'Microphone enabled. Hold Right Ctrl or F9 here to test push-to-talk.',
     };
   }
 
@@ -1137,6 +1191,29 @@ export default function HomePage() {
     [triggerPush, user?.id]
   );
 
+  const isFloatWindow =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('float') === '1';
+
+  if (isFloatWindow) {
+    return (
+      <div className="h-dvh w-full bg-[var(--bg-canvas)] text-[var(--text)]">
+        <MacCaptureWindow
+          items={items}
+          nowMs={nowMs}
+          onSaveCapture={handleSaveVoiceCapture}
+          onClose={() => {
+            if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+              void import('@tauri-apps/api/window').then(({ getCurrentWindow }) =>
+                getCurrentWindow().hide()
+              );
+            }
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-dvh w-full flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
       {mobileReturnUrl ? (
@@ -1173,7 +1250,7 @@ export default function HomePage() {
                 updateSettings({ showLeftRail: !settings.showLeftRail })
               }
               aria-label="Show left navigation rail"
-              title="Show left sidebar (Cmd+B)"
+              title="Show left sidebar"
               className="hidden h-8 w-8 items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--accent-sage)] transition-colors hover:text-[var(--ink-primary)] md:inline-flex"
             >
               <PanelLeft className="h-4 w-4 stroke-[1.5]" />
@@ -1383,7 +1460,7 @@ export default function HomePage() {
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search (/)"
+                placeholder="Search..."
                 aria-label="Search items"
                 className="h-8 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-8 pr-7 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
               />
@@ -1823,6 +1900,21 @@ export default function HomePage() {
               }}
             />
 
+            <Toast
+              open={Boolean(captureUndoState)}
+              message={
+                captureUndoState
+                  ? `Saved "${captureUndoState.item.title || 'capture'}"`
+                  : ''
+              }
+              actionLabel="Undo"
+              onAction={handleUndoVoiceCapture}
+              onDismiss={() => {
+                if (captureUndoState) window.clearTimeout(captureUndoState.timerId);
+                setCaptureUndoState(null);
+              }}
+            />
+
             <ErrorBoundary
               key={activeSection}
               paneName={
@@ -1888,22 +1980,18 @@ export default function HomePage() {
               !hydrated ? (
                 <CaptureListSkeleton />
               ) : (
-                <AppleNotesQuick
-                  items={quickList}
-                  notesFolders={folders.filter((f) => f.section === 'checklists')}
-                  codebaseFolders={folders.filter((f) => f.section === 'notes')}
-                  searchQuery={searchQuery}
-                  onCreateQuickNote={handleCreateQuickNoteDirect}
+                <CaptureHome
+                  items={items}
+                  nowMs={nowMs}
+                  onSaveCapture={handleSaveVoiceCapture}
                   onUpdateItem={handleUpdateItem}
                   onDeleteItem={handleSoftDelete}
-                  onCreateNotesFolder={(name, parentId) =>
-                    handleCreateFolder('checklists', name, parentId)
-                  }
-                  onDeleteNotesFolder={handleDeleteFolder}
-                  onInsertToCodebases={handleInsertNotesToCodebases}
-                  onCaptureToTask={handleCaptureToTask}
-                  onConvertNoteToTask={handleConvertNoteToTask}
-                  captureInputRef={captureInputRef}
+                  onOpenMacWindow={() => setMacFloatOpen(true)}
+                  defaultMode={settings.defaultCaptureMode}
+                  voiceLanguage={settings.voiceLanguage}
+                  silenceAutoSaveMs={settings.silenceAutoSaveMs}
+                  confirmBeforeSave={settings.confirmBeforeSave}
+                  desktopPttKey={settings.desktopPttKey}
                 />
               )
             ) : activeSection === 'git' ? (
@@ -2113,6 +2201,52 @@ export default function HomePage() {
             </div>
           </div>
 
+          {/* Optional Hardware Gesture & Permissions */}
+          <div className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--bg-surface)] p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-[var(--text)]">
+                Capture Gesture
+              </span>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await handleRequestCapturePermissions();
+                  setGesturePermNote(res.message);
+                }}
+                className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] text-[var(--accent)]"
+              >
+                Permissions
+              </button>
+            </div>
+            <div className="flex gap-1">
+              {(
+                [
+                  { id: 'off', label: 'Off (Tile)' },
+                  { id: 'volume_down', label: 'Vol Down' },
+                  { id: 'volume_up', label: 'Vol Up' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleSetAndroidGestureMode(opt.id)}
+                  className={`flex-1 rounded-[var(--radius-sm)] py-1 text-[10px] transition-colors ${
+                    androidGestureMode === opt.id
+                      ? 'bg-[var(--accent-strong)] text-[var(--on-accent)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            {gesturePermNote ? (
+              <p className="text-[10px] leading-snug text-[var(--text-muted)]">
+                {gesturePermNote}
+              </p>
+            ) : null}
+          </div>
+
           <div className="space-y-1">
             <button
               type="button"
@@ -2189,8 +2323,21 @@ export default function HomePage() {
         onResetLayout={resetLayout}
         onExportBackup={handleExportBackup}
         onImportBackup={handleImportBackup}
+        onRequestPermissions={handleRequestCapturePermissions}
+        onSyncAndroidGesture={handleSetAndroidGestureMode}
         onClose={() => setAccessibilityOpen(false)}
       />
+
+      {macFloatOpen ? (
+        <MacCaptureWindow
+          items={items}
+          nowMs={nowMs}
+          onSaveCapture={handleSaveVoiceCapture}
+          onClose={() => setMacFloatOpen(false)}
+          defaultMode={settings.defaultCaptureMode}
+          voiceLanguage={settings.voiceLanguage}
+        />
+      ) : null}
 
       <FeedbackModal
         open={feedbackOpen}

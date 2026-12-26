@@ -213,7 +213,7 @@ export const CopilotPanel = memo(function CopilotPanel({
           className="w-full"
         />
         <p className="font-mono text-[11px] leading-relaxed text-[var(--text-muted)]">
-          Sending: {scopeLabel}, {lineCount} lines · {languageLabel}. Your note text is sent to Google Gemini.
+          Sending: {scopeLabel}, {lineCount} lines · {languageLabel} · Your note text is sent to Google Gemini.
         </p>
       </div>
 
@@ -257,7 +257,7 @@ export const CopilotPanel = memo(function CopilotPanel({
       >
         {messages.length === 0 ? (
           <p className="py-6 text-center text-[13px] text-[var(--text-muted)]">
-            Ask a question or pick an action above. Edits always show a diff before applying.
+            Ask a question or pick an action. Edits show a diff first.
           </p>
         ) : (
           messages.map((msg) => (

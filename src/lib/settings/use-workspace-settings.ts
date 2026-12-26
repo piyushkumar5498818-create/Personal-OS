@@ -34,9 +34,21 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   openPalette: 'k',
 };
 
+export type CaptureDefaultMode = 'quick' | 'task' | 'shopping';
+export type AndroidGestureMode = 'off' | 'volume_down' | 'volume_up';
+export type DesktopPttKey = 'control' | 'alt' | 'f9' | 'off';
+export type LandingSection = 'quick' | 'agenda' | 'notes';
+
 export interface WorkspaceSettings {
   theme: ThemeMode;
   density: DensityMode;
+  defaultLandingView: LandingSection;
+  defaultCaptureMode: CaptureDefaultMode;
+  voiceLanguage: string;
+  silenceAutoSaveMs: number;
+  confirmBeforeSave: boolean;
+  androidGestureMode: AndroidGestureMode;
+  desktopPttKey: DesktopPttKey;
   showTopBar: boolean;
   showLeftRail: boolean;
   showRightRail: boolean;
@@ -66,6 +78,13 @@ export { THEME_OPTIONS };
 export const DEFAULT_SETTINGS: WorkspaceSettings = {
   theme: 'evening',
   density: 'comfortable',
+  defaultLandingView: 'quick',
+  defaultCaptureMode: 'quick',
+  voiceLanguage: 'en-US',
+  silenceAutoSaveMs: 2000,
+  confirmBeforeSave: true,
+  androidGestureMode: 'off',
+  desktopPttKey: 'control',
   showTopBar: true,
   showLeftRail: true,
   showRightRail: false,
@@ -121,6 +140,37 @@ function normalizeSettings(raw: Partial<WorkspaceSettings>): WorkspaceSettings {
   return {
     theme,
     density,
+    defaultLandingView:
+      raw.defaultLandingView === 'agenda' || raw.defaultLandingView === 'notes'
+        ? raw.defaultLandingView
+        : DEFAULT_SETTINGS.defaultLandingView,
+    defaultCaptureMode:
+      raw.defaultCaptureMode === 'task' || raw.defaultCaptureMode === 'shopping'
+        ? raw.defaultCaptureMode
+        : DEFAULT_SETTINGS.defaultCaptureMode,
+    voiceLanguage:
+      typeof raw.voiceLanguage === 'string' && raw.voiceLanguage.trim().length > 0
+        ? raw.voiceLanguage
+        : DEFAULT_SETTINGS.voiceLanguage,
+    silenceAutoSaveMs:
+      typeof raw.silenceAutoSaveMs === 'number'
+        ? clamp(raw.silenceAutoSaveMs, 0, 5000)
+        : DEFAULT_SETTINGS.silenceAutoSaveMs,
+    confirmBeforeSave:
+      typeof raw.confirmBeforeSave === 'boolean'
+        ? raw.confirmBeforeSave
+        : DEFAULT_SETTINGS.confirmBeforeSave,
+    androidGestureMode:
+      raw.androidGestureMode === 'volume_down' ||
+      raw.androidGestureMode === 'volume_up'
+        ? raw.androidGestureMode
+        : DEFAULT_SETTINGS.androidGestureMode,
+    desktopPttKey:
+      raw.desktopPttKey === 'alt' ||
+      raw.desktopPttKey === 'f9' ||
+      raw.desktopPttKey === 'off'
+        ? raw.desktopPttKey
+        : DEFAULT_SETTINGS.desktopPttKey,
     showTopBar:
       typeof raw.showTopBar === 'boolean'
         ? raw.showTopBar

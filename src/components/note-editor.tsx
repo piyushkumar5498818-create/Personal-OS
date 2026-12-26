@@ -4,32 +4,36 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
   ArrowLeft,
+  Bold,
   Code2,
-  Columns2,
-  Eye,
+  FileCode2,
   Folder as FolderIcon,
   History,
-  Pencil,
+  Italic,
+  Loader2,
+  Mic,
+  MoreHorizontal,
   RotateCcw,
   Save,
   Sparkles,
+  Square,
   Terminal,
   Trash2,
   X,
 } from 'lucide-react';
 import type { AiTargetScope } from '@/components/copilot-panel';
-import { Button, Dialog, Toast } from '@/components/ui';
+import { Button, Dialog, Popover, Toast } from '@/components/ui';
+import { UnifiedNoteEditor } from '@/components/unified-note-editor';
 import { extractCodeBlockAtCursor } from '@/lib/ai/line-diff';
 import { detectNoteLanguage } from '@/lib/analytics/workspace-stats';
+import { useDictation } from '@/lib/speech/use-dictation';
 
 const CopilotPanel = dynamic(
   () => import('@/components/copilot-panel').then((m) => m.CopilotPanel),
   { ssr: false }
 );
 import {
-  NoteBodyPreview,
   detectRawCodeLanguage,
-  unwrapSingleFence,
   type HtmlPreviewPayload,
 } from '@/components/code-block-renderer';
 import { CustomSelect } from '@/components/custom-select';
@@ -73,7 +77,7 @@ const AUTOCOMPLETE_WORDS = [
   'console.log(',
 ];
 
-type EditorPaneMode = 'edit' | 'split' | 'preview';
+type EditorPaneMode = 'live' | 'raw';
 
 interface NoteEditorProps {
   note: Item;
@@ -115,14 +119,19 @@ export function NoteEditor({
   tabSize = 2,
   enableAutocomplete = true,
 }: NoteEditorProps) {
-  const [paneMode, setPaneMode] = useState<EditorPaneMode>('split');
-  const [codeLang, setCodeLang] = useState('cpp');
+  const [paneMode, setPaneMode] = useState<EditorPaneMode>('live');
+  const codeLang = useMemo(() => {
+    const detected = detectNoteLanguage(note).key;
+    return ['cpp', 'c', 'python', 'html', 'css', 'js'].includes(detected)
+      ? detected
+      : 'cpp';
+  }, [note]);
   const [pastingImage, setPastingImage] = useState(false);
-  const [editWidthPct, setEditWidthPct] = useState(50);
   const [manualDraft, setManualDraft] = useState<{
     baseBody: string;
     value: string;
   } | null>(null);
+  const [liveSelectedText, setLiveSelectedText] = useState('');
   const [activeLine, setActiveLine] = useState(1);
   const [breakpoints, setBreakpoints] = useState<Set<number>>(new Set());
   const [diagnostics, setDiagnostics] = useState<CodeDiagnostic[]>([]);
@@ -143,6 +152,8 @@ export function NoteEditor({
   }>({ start: 0, end: 0 });
   const [aiUndoBody, setAiUndoBody] = useState<string | null>(null);
   const [snippetOpen, setSnippetOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const moreBtnRef = useRef<HTMLButtonElement>(null);
   const [snippetLang, setSnippetLang] = useState('cpp');
   const [snippetCode, setSnippetCode] = useState('');
   const splitContainerRef = useRef<HTMLDivElement>(null);
@@ -158,39 +169,33 @@ export function NoteEditor({
   const displayedBody = hasPendingManualEdit ? manualDraft.value : note.body;
   const isDirty = hasPendingManualEdit;
 
-  const unwrappedFence = useMemo(
-    () => unwrapSingleFence(displayedBody),
-    [displayedBody]
-  );
-  const editorText = unwrappedFence.isSingleFence
-    ? unwrappedFence.innerCode
-    : displayedBody;
+  const editorText = displayedBody;
+  const displayedBodyRef = useRef(displayedBody);
+  useEffect(() => {
+    displayedBodyRef.current = displayedBody;
+  }, [displayedBody]);
 
   const lineCount = useMemo(
     () => Math.max(1, editorText.split('\n').length),
     [editorText]
   );
 
-  function wrapVisibleText(nextVisible: string): string {
-    if (!unwrappedFence.isSingleFence) {
-      return nextVisible;
-    }
-    if (!nextVisible.trim() || /(?:^|\n)```/.test(nextVisible)) {
-      return nextVisible;
-    }
-    const lang = unwrappedFence.lang || codeLang;
-    return `\`\`\`${lang}\n${nextVisible}\n\`\`\``;
-  }
-
   function commitBody(nextVisibleBody: string) {
-    const wrapped = wrapVisibleText(nextVisibleBody);
     if (autoSave) {
       setManualDraft(null);
-      onUpdate(note.id, { body: wrapped });
+      onUpdate(note.id, { body: nextVisibleBody });
     } else {
-      setManualDraft({ baseBody: note.body, value: wrapped });
+      setManualDraft({ baseBody: note.body, value: nextVisibleBody });
     }
   }
+
+  const noteDictation = useDictation({
+    onFinalText: (spoken) => {
+      const current = displayedBodyRef.current;
+      const next = current.trim() ? `${current.trimEnd()} ${spoken}` : spoken;
+      commitBody(next);
+    },
+  });
 
   function saveManualDraft() {
     if (hasPendingManualEdit && manualDraft) {
@@ -209,7 +214,10 @@ export function NoteEditor({
       window.removeEventListener('knowted:open-ask-ai', handleOpenAskAi);
   }, []);
 
-  const hasSelection = selectionRange.end > selectionRange.start;
+  const hasSelection =
+    paneMode === 'live'
+      ? liveSelectedText.trim().length > 0
+      : selectionRange.end > selectionRange.start;
   const codeBlockAtCursor = useMemo(
     () => extractCodeBlockAtCursor(editorText, selectionRange.start),
     [editorText, selectionRange.start]
@@ -232,7 +240,9 @@ export function NoteEditor({
 
   const aiTargetText = useMemo(() => {
     if (effectiveScope === 'selection' && hasSelection) {
-      return editorText.slice(selectionRange.start, selectionRange.end);
+      return paneMode === 'live'
+        ? liveSelectedText
+        : editorText.slice(selectionRange.start, selectionRange.end);
     }
     if (effectiveScope === 'code-block' && codeBlockAtCursor) {
       return codeBlockAtCursor.text;
@@ -241,6 +251,8 @@ export function NoteEditor({
   }, [
     effectiveScope,
     hasSelection,
+    paneMode,
+    liveSelectedText,
     editorText,
     selectionRange.start,
     selectionRange.end,
@@ -251,13 +263,22 @@ export function NoteEditor({
     if (effectiveScope === 'code-block' && codeBlockAtCursor) {
       return codeBlockAtCursor.language;
     }
-    if (unwrappedFence.isSingleFence && unwrappedFence.lang) {
-      return unwrappedFence.lang;
-    }
     return detectNoteLanguage(note).key;
-  }, [effectiveScope, codeBlockAtCursor, unwrappedFence, note]);
+  }, [effectiveScope, codeBlockAtCursor, note]);
 
   function openAskAiPanel() {
+    if (paneMode === 'live') {
+      if (liveSelectedText.trim().length > 0) {
+        setAiScope('selection');
+      } else if (extractCodeBlockAtCursor(editorText, 0)) {
+        setAiScope('code-block');
+      } else {
+        setAiScope('whole-note');
+      }
+      setAiOpen((prev) => !prev);
+      return;
+    }
+
     const ta = textareaRef.current;
     const start = ta?.selectionStart ?? selectionRange.start;
     const end = ta?.selectionEnd ?? selectionRange.end;
@@ -279,10 +300,20 @@ export function NoteEditor({
 
     let nextVisible = proposed;
     if (effectiveScope === 'selection' && hasSelection) {
-      nextVisible =
-        prevVisible.slice(0, selectionRange.start) +
-        proposed +
-        prevVisible.slice(selectionRange.end);
+      if (paneMode === 'live' && liveSelectedText) {
+        const idx = prevVisible.indexOf(liveSelectedText);
+        if (idx !== -1) {
+          nextVisible =
+            prevVisible.slice(0, idx) +
+            proposed +
+            prevVisible.slice(idx + liveSelectedText.length);
+        }
+      } else {
+        nextVisible =
+          prevVisible.slice(0, selectionRange.start) +
+          proposed +
+          prevVisible.slice(selectionRange.end);
+      }
     } else if (effectiveScope === 'code-block' && codeBlockAtCursor) {
       nextVisible =
         prevVisible.slice(0, codeBlockAtCursor.start) +
@@ -290,7 +321,7 @@ export function NoteEditor({
         prevVisible.slice(codeBlockAtCursor.end);
     }
 
-    const nextStored = wrapVisibleText(nextVisible);
+    const nextStored = nextVisible;
     setManualDraft(null);
     onUpdate(note.id, { body: nextStored });
     setAiUndoBody(prevStoredBody);
@@ -318,24 +349,18 @@ export function NoteEditor({
     let code = '';
     let startLineOffset = 1;
 
-    if (unwrappedFence.isSingleFence) {
-      lang = unwrappedFence.lang || codeLang;
-      code = unwrappedFence.innerCode;
-      startLineOffset = 1;
+    const match = displayedBody.match(/^```([^\n]*)\r?\n([\s\S]*?)^```/m);
+    if (match && match[2]?.trim()) {
+      lang = (match[1] ?? '').trim();
+      code = match[2];
+      startLineOffset =
+        displayedBody.slice(0, match.index ?? 0).split('\n').length + 1;
     } else {
-      const match = displayedBody.match(/^```([^\n]*)\r?\n([\s\S]*?)^```/m);
-      if (match && match[2]?.trim()) {
-        lang = (match[1] ?? '').trim();
-        code = match[2];
-        startLineOffset =
-          displayedBody.slice(0, match.index ?? 0).split('\n').length + 1;
-      } else {
-        const rawDetected = detectRawCodeLanguage(displayedBody, note.title);
-        if (rawDetected && displayedBody.trim()) {
-          lang = rawDetected;
-          code = displayedBody;
-          startLineOffset = 1;
-        }
+      const rawDetected = detectRawCodeLanguage(displayedBody, note.title);
+      if (rawDetected && displayedBody.trim()) {
+        lang = rawDetected;
+        code = displayedBody;
+        startLineOffset = 1;
       }
     }
 
@@ -364,7 +389,7 @@ export function NoteEditor({
     }, 700);
 
     return () => window.clearTimeout(timer);
-  }, [displayedBody, unwrappedFence, codeLang, note.title]);
+  }, [displayedBody, note.title]);
 
   const diagByLine = useMemo(() => {
     const map = new Map<number, CodeDiagnostic>();
@@ -464,7 +489,7 @@ export function NoteEditor({
     const selected = el
       ? editorText.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0)
       : '';
-    setSnippetLang(unwrappedFence.lang || codeLang);
+    setSnippetLang(codeLang);
     setSnippetCode(selected);
     setSnippetOpen(true);
   }
@@ -482,35 +507,10 @@ export function NoteEditor({
       return;
     }
 
-    const existingBody = unwrappedFence.isSingleFence
-      ? `\`\`\`${unwrappedFence.lang || codeLang}\n${unwrappedFence.innerCode}\n\`\`\``
-      : displayedBody;
-    const nextBody = `${existingBody.trimEnd()}\n\n${fenced}`;
+    const nextBody = `${displayedBody.trimEnd()}\n\n${fenced}`;
     onUpdate(note.id, { body: nextBody });
     setManualDraft(null);
     setSnippetOpen(false);
-  }
-
-  function handleSplitDrag(e: React.PointerEvent<HTMLDivElement>) {
-    e.preventDefault();
-    const container = splitContainerRef.current;
-    if (!container) return;
-
-    function onMove(ev: PointerEvent) {
-      if (!container) return;
-      const rect = container.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const pct = ((ev.clientX - rect.left) / rect.width) * 100;
-      setEditWidthPct(Math.min(78, Math.max(22, Math.round(pct))));
-    }
-
-    function onUp() {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    }
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
   }
 
   return (
@@ -518,15 +518,15 @@ export function NoteEditor({
       onPaste={(e) => void handlePaste(e)}
       className="flex h-full min-h-0 flex-col bg-[var(--bg-canvas)]"
     >
-      {/* Toolbar Ribbon */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/60 px-3.5 py-2">
+      {/* Single-Row Note Header (max 5 visible controls: Folder, Live|Raw, Ask AI, History, More) */}
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-surface)]/60 px-3.5 py-2">
         <div className="flex min-w-0 items-center gap-2">
           {onBackMobile ? (
             <button
               type="button"
               onClick={onBackMobile}
               aria-label="Back to notes list"
-              className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-mono text-xs text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-canvas)] md:hidden"
+              className="inline-flex h-7 items-center gap-1 rounded-[var(--radius-sm)] px-2 font-mono text-xs text-[var(--text)] transition-colors hover:bg-[var(--bg-canvas)] md:hidden"
             >
               <ArrowLeft className="h-3.5 w-3.5 stroke-[1.5]" />
               <span>Notes</span>
@@ -536,9 +536,9 @@ export function NoteEditor({
           <div
             className={`${
               onBackMobile ? 'hidden md:flex' : 'flex'
-            } items-center gap-1.5 rounded-md bg-[var(--bg-canvas)]/75 px-2.5 py-1 transition-colors hover:bg-[var(--bg-canvas)]`}
+            } items-center gap-1.5 rounded-[var(--radius-sm)] bg-[var(--bg-canvas)]/75 px-2.5 py-1 transition-colors hover:bg-[var(--bg-canvas)]`}
           >
-            <FolderIcon className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--accent-peach)]" />
+            <FolderIcon className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--warning)]" />
             <CustomSelect
               ariaLabel="Note folder"
               value={note.folder_id ?? ''}
@@ -559,74 +559,20 @@ export function NoteEditor({
             />
           </div>
 
-          <span className="hidden font-mono text-[10px] text-[var(--ink-muted)] sm:inline">
-            {pastingImage
-              ? 'Compressing image...'
-              : formatTimestamp(note.updated_at)}
-          </span>
+          {pastingImage ? (
+            <Loader2
+              aria-label="Compressing image"
+              className="h-3.5 w-3.5 animate-spin text-[var(--accent)]"
+            />
+          ) : null}
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="flex items-center rounded-md bg-[var(--bg-canvas)]/75 px-1 py-0.5 transition-colors hover:bg-[var(--bg-canvas)]">
-            <CustomSelect
-              ariaLabel="Code block language"
-              value={unwrappedFence.lang || codeLang}
-              onChange={(nextLang) => {
-                setCodeLang(nextLang);
-                if (unwrappedFence.isSingleFence && unwrappedFence.innerCode.trim()) {
-                  onUpdate(note.id, {
-                    body: `\`\`\`${nextLang}\n${unwrappedFence.innerCode}\n\`\`\``,
-                  });
-                }
-              }}
-              options={[
-                { value: 'cpp', label: 'C++' },
-                { value: 'c', label: 'C' },
-                { value: 'python', label: 'Python' },
-                { value: 'html', label: 'HTML' },
-                { value: 'css', label: 'CSS' },
-                { value: 'js', label: 'JS' },
-              ]}
-              className="h-7 pl-2 pr-1 text-[var(--ink-muted)]"
-              menuMinWidth={110}
-            />
-            <button
-              type="button"
-              onClick={openCodeSnippetModal}
-              title="Open window to paste or add a code snippet"
-              className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:text-[var(--accent-sage)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] sm:px-2.5"
-            >
-              <Code2 className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-peach)]" />
-              <span className="hidden sm:inline">Add Code</span>
-            </button>
-          </div>
-
-          {onToggleTerminal ? (
-            <button
-              type="button"
-              onClick={onToggleTerminal}
-              title="Toggle Terminal"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--bg-canvas)]/75 px-3 font-mono text-[11px] text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]"
-            >
-              <Terminal className="h-3.5 w-3.5 stroke-[1.5]" />
-              <span className="hidden sm:inline">Terminal</span>
-            </button>
-          ) : null}
-
-          <div className="flex items-center rounded-md bg-[var(--bg-canvas)]/80 p-0.5 border border-[var(--border-hairline)]/60">
+        <div className="flex items-center gap-1.5">
+          <div className="flex items-center rounded-[var(--radius-sm)] border border-[var(--border)]/60 bg-[var(--bg-canvas)]/80 p-0.5">
             {(
               [
-                { mode: 'edit' as EditorPaneMode, label: 'Edit', icon: Pencil },
-                {
-                  mode: 'split' as EditorPaneMode,
-                  label: 'Split',
-                  icon: Columns2,
-                },
-                {
-                  mode: 'preview' as EditorPaneMode,
-                  label: 'Preview',
-                  icon: Eye,
-                },
+                { mode: 'live' as EditorPaneMode, label: 'Live', icon: Sparkles },
+                { mode: 'raw' as EditorPaneMode, label: 'Raw', icon: FileCode2 },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -636,12 +582,10 @@ export function NoteEditor({
                   key={tab.mode}
                   type="button"
                   onClick={() => setPaneMode(tab.mode)}
-                  className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 font-mono text-[11px] transition-all duration-200 ${
-                    tab.mode === 'split' ? 'hidden lg:inline-flex' : ''
-                  } ${
+                  className={`inline-flex h-7 items-center gap-1 rounded-[var(--radius-sm)] px-2 font-mono text-[11px] transition-all duration-200 ${
                     active
-                      ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
-                      : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                      ? 'bg-[var(--accent-strong)] text-[var(--on-accent)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text)]'
                   }`}
                 >
                   <Icon className="h-3 w-3 stroke-[1.5]" />
@@ -650,23 +594,6 @@ export function NoteEditor({
               );
             })}
           </div>
-
-          {!autoSave ? (
-            <button
-              type="button"
-              onClick={saveManualDraft}
-              disabled={!isDirty}
-              title="Save note (Cmd+S)"
-              className={`inline-flex h-8 items-center gap-1 rounded-md border px-3 font-mono text-[11px] transition-colors ${
-                isDirty
-                  ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
-                  : 'border-transparent text-[var(--ink-muted)] opacity-60'
-              }`}
-            >
-              <Save className="h-3.5 w-3.5 stroke-[1.5]" />
-              <span>{isDirty ? 'Save' : 'Saved'}</span>
-            </button>
-          ) : null}
 
           <button
             type="button"
@@ -693,36 +620,155 @@ export function NoteEditor({
             }}
             title="Note Version History"
             aria-label="Note Version History"
-            className={`inline-flex h-8 items-center gap-1 rounded-md px-2.5 font-mono text-[11px] transition-colors ${
+            className={`inline-flex h-8 items-center gap-1 rounded-[var(--radius-sm)] px-2.5 font-mono text-[11px] transition-colors ${
               historyOpen
-                ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
-                : 'bg-[var(--bg-canvas)]/75 text-[var(--ink-muted)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]'
+                ? 'bg-[var(--accent-strong)] text-[var(--on-accent)]'
+                : 'bg-[var(--bg-canvas)]/75 text-[var(--text-muted)] hover:bg-[var(--bg-canvas)] hover:text-[var(--text)]'
             }`}
           >
             <History className="h-3.5 w-3.5 stroke-[1.5]" />
             <span className="hidden sm:inline">History</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => onDelete(note)}
-            aria-label="Delete note"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--accent-terracotta)]"
-          >
-            <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
-          </button>
+          <div className="relative">
+            <button
+              ref={moreBtnRef}
+              type="button"
+              onClick={() => setMoreMenuOpen((prev) => !prev)}
+              aria-label="More note actions"
+              aria-expanded={moreMenuOpen}
+              title="More actions"
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] transition-colors ${
+                noteDictation.listening
+                  ? 'bg-[var(--danger)]/15 text-[var(--danger)]'
+                  : 'bg-[var(--bg-canvas)]/75 text-[var(--text-muted)] hover:bg-[var(--bg-canvas)] hover:text-[var(--text)]'
+              }`}
+            >
+              <MoreHorizontal className="h-4 w-4 stroke-[1.5]" />
+            </button>
+            <Popover
+              open={moreMenuOpen}
+              onClose={() => setMoreMenuOpen(false)}
+              triggerRef={moreBtnRef}
+              align="right"
+            >
+              <div className="w-48 space-y-0.5 font-mono text-[11px]">
+              <p className="border-b border-[var(--border)] px-2.5 py-1.5 text-[10px] text-[var(--text-muted)]">
+                Updated {formatTimestamp(note.updated_at)}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  openCodeSnippetModal();
+                }}
+                className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-[var(--text)] hover:bg-[var(--bg-surface)]"
+              >
+                <Code2 className="h-3.5 w-3.5 stroke-[1.5] text-[var(--warning)]" />
+                <span>Add Code</span>
+              </button>
+              {onToggleTerminal ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    onToggleTerminal();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-[var(--text)] hover:bg-[var(--bg-surface)]"
+                >
+                  <Terminal className="h-3.5 w-3.5 stroke-[1.5]" />
+                  <span>Terminal</span>
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  noteDictation.toggle();
+                }}
+                className={`flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left hover:bg-[var(--bg-surface)] ${
+                  noteDictation.listening
+                    ? 'text-[var(--danger)]'
+                    : 'text-[var(--text)]'
+                }`}
+              >
+                {noteDictation.listening ? (
+                  <Square className="h-3 w-3 fill-current stroke-[1.5]" />
+                ) : (
+                  <Mic className="h-3.5 w-3.5 stroke-[1.5]" />
+                )}
+                <span>{noteDictation.listening ? 'Stop dictation' : 'Dictate'}</span>
+              </button>
+              <div className="flex items-center gap-1 border-t border-[var(--border)] pt-1">
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    if (paneMode === 'live') {
+                      document.execCommand('bold');
+                    }
+                    setMoreMenuOpen(false);
+                  }}
+                  className="flex flex-1 items-center justify-center gap-1 rounded-[var(--radius-sm)] py-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text)]"
+                >
+                  <Bold className="h-3 w-3 stroke-[2]" />
+                  <span>Bold</span>
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    if (paneMode === 'live') {
+                      document.execCommand('italic');
+                    }
+                    setMoreMenuOpen(false);
+                  }}
+                  className="flex flex-1 items-center justify-center gap-1 rounded-[var(--radius-sm)] py-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text)]"
+                >
+                  <Italic className="h-3 w-3 stroke-[2]" />
+                  <span>Italic</span>
+                </button>
+              </div>
+              {!autoSave ? (
+                <button
+                  type="button"
+                  disabled={!isDirty}
+                  onClick={() => {
+                    saveManualDraft();
+                    setMoreMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-[var(--warning)] hover:bg-[var(--bg-surface)] disabled:opacity-50"
+                >
+                  <Save className="h-3.5 w-3.5 stroke-[1.5]" />
+                  <span>{isDirty ? 'Save changes' : 'Saved'}</span>
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  onDelete(note);
+                }}
+                className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] border-t border-[var(--border)] px-2.5 pt-2 pb-1.5 text-left text-[var(--danger)] hover:bg-[var(--bg-surface)]"
+              >
+                <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
+                <span>Delete note</span>
+              </button>
+            </div>
+            </Popover>
+          </div>
         </div>
       </div>
 
       {/* Note Title */}
-      <div className="border-b border-[var(--border-hairline)] px-4 py-3">
+      <div className="border-b border-[var(--border)] px-4 py-3">
         <input
           type="text"
           value={note.title}
           onChange={(e) => onUpdate(note.id, { title: e.target.value })}
           placeholder="Untitled note..."
           aria-label="Note title"
-          className="w-full bg-transparent font-serif text-2xl font-medium tracking-tight text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+          className="w-full bg-transparent font-serif text-2xl font-medium tracking-tight text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none"
         />
       </div>
 
@@ -732,21 +778,50 @@ export function NoteEditor({
         onRemove={(id) => void handleRemoveAttachment(id)}
       />
 
-      {/* Editor / Split / Preview Body with Resizable Divider */}
-      <div ref={splitContainerRef} className="relative flex min-h-0 flex-1">
-        {paneMode === 'edit' || paneMode === 'split' ? (
-          <div
-            style={
-              paneMode === 'split'
-                ? { width: `${editWidthPct}%` }
-                : undefined
+      {noteDictation.listening || noteDictation.error ? (
+        <div className="border-b border-[var(--border)] bg-[var(--bg-surface)]/50 px-4 py-1.5 font-mono text-[11px]">
+          <span
+            className={
+              noteDictation.error
+                ? 'text-[var(--danger)]'
+                : 'text-[var(--accent)]'
             }
-            className={`relative flex min-h-0 flex-row ${
-              paneMode === 'split'
-                ? 'w-full lg:w-auto lg:shrink-0 lg:border-r lg:border-[var(--border-hairline)]'
-                : 'flex-1'
-            }`}
           >
+            {noteDictation.error
+              ? noteDictation.error
+              : noteDictation.interimText || 'Listening…'}
+          </span>
+        </div>
+      ) : null}
+
+      {/* Unified Live Editor / Raw Mode Body */}
+      <div ref={splitContainerRef} className="relative flex min-h-0 flex-1">
+        {paneMode === 'live' ? (
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <UnifiedNoteEditor
+              body={displayedBody}
+              onChangeBody={commitBody}
+              showLineNumbers={showLineNumbers}
+              breakpoints={breakpoints}
+              onToggleBreakpoint={(globalLine) => {
+                setBreakpoints((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(globalLine)) next.delete(globalLine);
+                  else next.add(globalLine);
+                  return next;
+                });
+              }}
+              stdinText={stdinText}
+              onTerminalResult={(res) => {
+                onTerminalStart?.();
+                onTerminalResult?.(res);
+              }}
+              onOpenHtmlPreview={onOpenHtmlPreview}
+              onSelectionChange={setLiveSelectedText}
+            />
+          </div>
+        ) : (
+          <div className="relative flex min-h-0 flex-1 flex-row">
             {showLineNumbers ? (
               <div
                 ref={gutterRef}
@@ -804,14 +879,15 @@ export function NoteEditor({
               >
                 {editorText.split('\n').map((lineText, idx) => {
                   const diag = diagByLine.get(idx + 1);
+                  const isFence = /^```/.test(lineText.trim());
                   return (
                     <div
                       key={idx}
-                      className={
+                      className={`${
                         diag
-                          ? 'underline decoration-[#C1633C] decoration-wavy decoration-1 underline-offset-2'
+                          ? 'underline decoration-[var(--danger)] decoration-wavy decoration-1 underline-offset-2'
                           : ''
-                      }
+                      } ${isFence ? 'opacity-50' : ''}`}
                     >
                       {lineText || ' '}
                     </div>
@@ -951,7 +1027,7 @@ export function NoteEditor({
               ) : null}
             </div>
           </div>
-        ) : null}
+        )}
 
         {/* Animated Note Version History Drawer */}
         {historyPresence.mounted ? (
@@ -1007,60 +1083,6 @@ export function NoteEditor({
                 ))
               )}
             </div>
-          </div>
-        ) : null}
-
-        {paneMode === 'split' ? (
-          <div
-            role="separator"
-            aria-label="Resize edit and preview split"
-            onPointerDown={handleSplitDrag}
-            className="hidden w-[6px] -mx-[3px] shrink-0 cursor-col-resize items-stretch justify-center lg:flex"
-          >
-            <span className="w-[2px] bg-transparent transition-colors hover:bg-[var(--accent-sage)]" />
-          </div>
-        ) : null}
-
-        {paneMode === 'preview' || paneMode === 'split' ? (
-          <div
-            className={`min-h-0 flex-1 overflow-y-auto p-4 ${
-              paneMode === 'split' ? 'hidden lg:block' : ''
-            }`}
-          >
-            <NoteBodyPreview
-              body={displayedBody}
-              title={note.title}
-              fallbackLanguage={
-                unwrappedFence.isSingleFence ? unwrappedFence.lang : undefined
-              }
-              stdinText={stdinText}
-              breakpoints={Array.from(breakpoints).map((bp) =>
-                unwrappedFence.isSingleFence ? bp + 1 : bp
-              )}
-              onTerminalStart={onTerminalStart}
-              onTerminalResult={(res) => {
-                if (unwrappedFence.isSingleFence && onTerminalResult) {
-                  const adjusted = {
-                    ...res,
-                    traceSteps: res.traceSteps?.map((s) => ({
-                      ...s,
-                      line: Math.max(1, s.line - 1),
-                    })),
-                    callStack: res.callStack?.map((f) => ({
-                      ...f,
-                      line:
-                        typeof f.line === 'number'
-                          ? Math.max(1, f.line - 1)
-                          : f.line,
-                    })),
-                  };
-                  onTerminalResult(adjusted);
-                } else {
-                  onTerminalResult?.(res);
-                }
-              }}
-              onOpenHtmlPreview={onOpenHtmlPreview}
-            />
           </div>
         ) : null}
 

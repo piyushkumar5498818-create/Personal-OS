@@ -4,7 +4,7 @@ import {
   DAILY_AI_LIMIT,
   MAX_BODY_CHARS,
   MAX_NOTE_BODY_CHARS,
-  MAX_PROMPT_CHARS,
+  MAX_REPLY_CHARS,
   validateCopilotPayload,
 } from '@/lib/ai/copilot-validation';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
@@ -14,52 +14,36 @@ interface CopilotJsonResponse {
   proposedBody?: string;
 }
 
-// Fallback in-memory counter if ai_usage table is not yet created in Supabase
-const memoryUsage = new Map<string, number>();
-
-async function checkAndIncrementDailyLimit(userId: string): Promise<{
-  allowed: boolean;
-  remaining: number;
-}> {
+async function incrementDailyLimit(
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+  userId: string
+): Promise<
+  | { ok: true; allowed: boolean; remaining: number }
+  | { ok: false }
+> {
   const dayUtc = new Date().toISOString().slice(0, 10);
 
-  try {
-    const supabase = await createSupabaseServerClient();
-    const { data, error } = await supabase
-      .from('ai_usage')
-      .select('count')
-      .eq('user_id', userId)
-      .eq('day', dayUtc)
-      .maybeSingle();
+  const { data, error } = await supabase.rpc('ai_usage_increment', {
+    p_day: dayUtc,
+    p_user_id: userId,
+  });
 
-    if (!error) {
-      const current = typeof data?.count === 'number' ? data.count : 0;
-      if (current >= DAILY_AI_LIMIT) {
-        return { allowed: false, remaining: 0 };
-      }
-      const nextCount = current + 1;
-      await supabase
-        .from('ai_usage')
-        .upsert({ user_id: userId, day: dayUtc, count: nextCount });
-      return {
-        allowed: true,
-        remaining: Math.max(0, DAILY_AI_LIMIT - nextCount),
-      };
-    }
-  } catch {
-    // Fall back to per-instance memory counter below
+  if (error || typeof data !== 'number') {
+    console.error(
+      '[api/ai/copilot] ai_usage_increment failed:',
+      error?.message ?? 'invalid count'
+    );
+    return { ok: false };
   }
 
-  const key = `${userId}:${dayUtc}`;
-  const current = memoryUsage.get(key) ?? 0;
-  if (current >= DAILY_AI_LIMIT) {
-    return { allowed: false, remaining: 0 };
+  if (data > DAILY_AI_LIMIT) {
+    return { ok: true, allowed: false, remaining: 0 };
   }
-  const nextCount = current + 1;
-  memoryUsage.set(key, nextCount);
+
   return {
+    ok: true,
     allowed: true,
-    remaining: Math.max(0, DAILY_AI_LIMIT - nextCount),
+    remaining: Math.max(0, DAILY_AI_LIMIT - data),
   };
 }
 
@@ -112,22 +96,28 @@ export async function POST(request: Request) {
   const { prompt, history, activeNote, targetScope, workspaceSummary } =
     validation.data;
 
-  const quota = await checkAndIncrementDailyLimit(user.id);
-  if (!quota.allowed) {
-    return NextResponse.json(
-      {
-        error: `Quota reached for today (${DAILY_AI_LIMIT} requests). Resets at 00:00 UTC.`,
-      },
-      { status: 429 }
-    );
-  }
-
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     console.error('[api/ai/copilot] GEMINI_API_KEY is not configured.');
     return NextResponse.json(
       { error: 'AI is not configured on this server.' },
       { status: 503 }
+    );
+  }
+
+  const quota = await incrementDailyLimit(supabase, user.id);
+  if (!quota.ok) {
+    return NextResponse.json(
+      { error: 'AI is temporarily unavailable.' },
+      { status: 503 }
+    );
+  }
+  if (!quota.allowed) {
+    return NextResponse.json(
+      {
+        error: `Quota reached for today (${DAILY_AI_LIMIT} requests). Resets at 00:00 UTC.`,
+      },
+      { status: 429 }
     );
   }
 
@@ -240,7 +230,7 @@ export async function POST(request: Request) {
         parseErr instanceof Error ? parseErr.message : 'parse error'
       );
       return NextResponse.json({
-        reply: modelText.trim().slice(0, MAX_PROMPT_CHARS) || 'Done.',
+        reply: modelText.trim().slice(0, MAX_REPLY_CHARS) || 'Done.',
         proposedBody: undefined,
       });
     }

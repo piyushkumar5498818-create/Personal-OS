@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { Check, CornerDownLeft, Keyboard, RotateCcw, Search, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Check, CornerDownLeft, Search, X } from 'lucide-react';
 import {
   ITEM_TYPE_META,
   NAV_SECTIONS,
@@ -50,41 +50,10 @@ export function CommandPalette({
   onToggleRightRail,
   onOpenAccessibility,
   shortcuts = DEFAULT_SHORTCUTS,
-  onUpdateShortcuts,
 }: CommandPaletteProps) {
-  const [paletteTab, setPaletteTab] = useState<'commands' | 'shortcuts'>('commands');
-  const [listeningKey, setListeningKey] = useState<keyof ShortcutMap | null>(null);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const presence = useAnimatedPresence(open, 300);
-
-  useEffect(() => {
-    if (!listeningKey || !open) return;
-    const activeKey: keyof ShortcutMap = listeningKey;
-
-    function handleCaptureKey(e: KeyboardEvent) {
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.key === 'Escape') {
-        setListeningKey(null);
-        return;
-      }
-      if (e.key.length !== 1) return;
-      const nextChar = e.key.toLowerCase();
-      if (!onUpdateShortcuts) {
-        setListeningKey(null);
-        return;
-      }
-      onUpdateShortcuts({
-        ...shortcuts,
-        [activeKey]: nextChar,
-      });
-      setListeningKey(null);
-    }
-
-    window.addEventListener('keydown', handleCaptureKey, true);
-    return () => window.removeEventListener('keydown', handleCaptureKey, true);
-  }, [listeningKey, open, shortcuts, onUpdateShortcuts]);
 
   const entries = useMemo<PaletteEntry[]>(() => {
     const q = query.trim().toLowerCase();
@@ -93,7 +62,7 @@ export function CommandPalette({
       {
         id: 'capture-task',
         label: 'New Task',
-        hint: shortcuts.tasksView.toUpperCase(),
+        hint: '',
         run: () => {
           onStartCapture('task');
           onClose();
@@ -102,7 +71,7 @@ export function CommandPalette({
       {
         id: 'capture-quick',
         label: 'New Quick Note',
-        hint: shortcuts.quickCapture.toUpperCase(),
+        hint: '',
         run: () => {
           onStartCapture('quick');
           onClose();
@@ -138,7 +107,7 @@ export function CommandPalette({
       {
         id: 'open-accessibility',
         label: 'Accessibility & Appearance Settings',
-        hint: `Cmd+${shortcuts.openSettings.toUpperCase()}`,
+        hint: '',
         run: () => {
           onOpenAccessibility();
           onClose();
@@ -147,7 +116,7 @@ export function CommandPalette({
       {
         id: 'toggle-left-rail',
         label: 'Toggle Left Navigation Rail',
-        hint: `Cmd+${shortcuts.toggleLeftRail.toUpperCase()}`,
+        hint: '',
         run: () => {
           onToggleLeftRail();
           onClose();
@@ -156,7 +125,7 @@ export function CommandPalette({
       {
         id: 'toggle-right-rail',
         label: 'Toggle Right Deadlines Rail',
-        hint: `Cmd+${shortcuts.toggleRightRail.toUpperCase()}`,
+        hint: '',
         run: () => {
           onToggleRightRail();
           onClose();
@@ -286,40 +255,11 @@ export function CommandPalette({
             onChange={(e) => {
               setQuery(e.target.value);
               setActiveIndex(0);
-              if (paletteTab === 'shortcuts') setPaletteTab('commands');
             }}
             onKeyDown={handleKeyDown}
             placeholder="Type a command or search items..."
             className="w-full bg-transparent text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
           />
-          <div className="flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 font-mono text-[10px]">
-            <button
-              type="button"
-              onClick={() => {
-                setPaletteTab('commands');
-                setListeningKey(null);
-              }}
-              className={`rounded-md px-2 py-0.5 transition-colors ${
-                paletteTab === 'commands'
-                  ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
-                  : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              Commands
-            </button>
-            <button
-              type="button"
-              onClick={() => setPaletteTab('shortcuts')}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors ${
-                paletteTab === 'shortcuts'
-                  ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
-                  : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              <Keyboard className="h-3 w-3 stroke-[1.5]" />
-              <span>Shortcuts</span>
-            </button>
-          </div>
           <button
             type="button"
             onClick={onClose}
@@ -330,62 +270,6 @@ export function CommandPalette({
           </button>
         </div>
 
-        {paletteTab === 'shortcuts' ? (
-          <div className="pos-flow-in max-h-80 overflow-y-auto p-3">
-            <div className="mb-2.5 flex items-center justify-between font-mono text-[11px] text-[var(--ink-muted)]">
-              <span>Click any shortcut pill and press a key to rebind</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setListeningKey(null);
-                  onUpdateShortcuts?.(DEFAULT_SHORTCUTS);
-                }}
-                className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2.5 py-0.5 text-[10px] text-[var(--ink-primary)] hover:border-[var(--accent-peach)] hover:text-[var(--accent-peach)]"
-              >
-                <RotateCcw className="h-3 w-3 stroke-[1.5]" />
-                <span>Reset Defaults</span>
-              </button>
-            </div>
-
-            <div className="divide-y divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/40">
-              {(
-                [
-                  { id: 'quickCapture', label: 'New Quick Note', mod: '' },
-                  { id: 'tasksView', label: 'Open Deadlines View', mod: '' },
-                  { id: 'agendaToggle', label: 'Toggle Deadlines / Notes', mod: '' },
-                  { id: 'focusSearch', label: 'Focus Top Search', mod: '' },
-                  { id: 'toggleLeftRail', label: 'Toggle Left Nav Rail', mod: 'Cmd+' },
-                  { id: 'toggleRightRail', label: 'Toggle Right Deadlines Rail', mod: 'Cmd+' },
-                  { id: 'openSettings', label: 'Open Accessibility & Prefs', mod: 'Cmd+' },
-                  { id: 'openPalette', label: 'Open Shortcut Utility Centre', mod: 'Cmd+' },
-                ] as const
-              ).map((row) => {
-                const isListening = listeningKey === row.id;
-                return (
-                  <div
-                    key={row.id}
-                    className="flex items-center justify-between px-3 py-2 text-xs"
-                  >
-                    <span className="text-[var(--ink-primary)]">{row.label}</span>
-                    <button
-                      type="button"
-                      onClick={() => setListeningKey(isListening ? null : row.id)}
-                      className={`rounded-md border px-3 py-1 font-mono text-[11px] transition-colors ${
-                        isListening
-                          ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)] text-[#1B1815]'
-                          : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--accent-sage)] hover:border-[var(--accent-sage)]'
-                      }`}
-                    >
-                      {isListening
-                        ? 'Press any key...'
-                        : `${row.mod}${shortcuts[row.id].toUpperCase()}`}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ) : (
         <ul className="max-h-72 divide-y divide-[var(--border-hairline)] overflow-y-auto">
           {entries.length === 0 ? (
             <li className="px-3 py-6 text-center font-mono text-xs text-[var(--ink-muted)]">
@@ -428,7 +312,6 @@ export function CommandPalette({
             })
           )}
         </ul>
-        )}
       </div>
     </div>
   );

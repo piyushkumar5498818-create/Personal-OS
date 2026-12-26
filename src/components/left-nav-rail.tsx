@@ -22,7 +22,7 @@ import {
   SECONDARY_NAV_SECTIONS,
   type NavSection,
 } from '@/lib/items/constants';
-import { Kbd, Avatar } from '@/components/ui';
+import { Avatar } from '@/components/ui';
 import type { UserProfile } from '@/components/profile-dialog';
 
 interface LeftNavRailProps {
@@ -138,7 +138,7 @@ export const LeftNavRail = memo(function LeftNavRail({
             <button
               type="button"
               onClick={onTogglePin}
-              title={pinned ? 'Collapse sidebar (Cmd+B)' : 'Pin sidebar open'}
+              title={pinned ? 'Collapse sidebar' : 'Pin sidebar open'}
               aria-label={pinned ? 'Collapse sidebar' : 'Pin sidebar open'}
               className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-transparent text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]"
             >
@@ -160,7 +160,6 @@ export const LeftNavRail = memo(function LeftNavRail({
               <Search className="h-3.5 w-3.5 stroke-[1.5]" />
               <span>Search</span>
             </span>
-            <Kbd shortcut={paletteKey} mod />
           </button>
 
           <nav aria-label="Primary sections" className="space-y-1">
@@ -275,19 +274,8 @@ export const LeftNavRail = memo(function LeftNavRail({
                 <SlidersHorizontal className="h-3.5 w-3.5 stroke-[1.5]" />
                 <span>Settings</span>
               </span>
-              <kbd className="font-mono text-[10px]">⌘,</kbd>
             </button>
           ) : null}
-
-          <button
-            type="button"
-            tabIndex={isVisible ? 0 : -1}
-            onClick={() => onOpenPalette?.()}
-            className="mt-1 flex w-full items-center justify-between rounded-[var(--radius-sm)] px-2 py-1 text-left font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--text)]"
-          >
-            <span>Keyboard shortcuts</span>
-            <Kbd shortcut={paletteKey} mod />
-          </button>
 
           {profile && onOpenProfile ? (
             <button
@@ -320,29 +308,6 @@ export const LeftNavRail = memo(function LeftNavRail({
                   />
                 </div>
               </div>
-            </button>
-          ) : onOpenSync ? (
-            <button
-              type="button"
-              tabIndex={isVisible ? 0 : -1}
-              onClick={onOpenSync}
-              className="mt-2 flex w-full items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-2 font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)]"
-            >
-              <span className="flex items-center gap-2">
-                <span
-                  className={`inline-block h-2 w-2 rounded-full ${
-                    syncState === 'synced'
-                      ? 'bg-[var(--accent)]'
-                      : syncState === 'syncing'
-                        ? 'bg-[var(--warning)]'
-                        : syncState === 'error'
-                          ? 'bg-[var(--danger)]'
-                          : 'bg-[var(--ink-muted)]'
-                  }`}
-                />
-                <span>{syncLabel}</span>
-              </span>
-              <span className="text-[10px] text-[var(--accent)]">Sync</span>
             </button>
           ) : null}
         </div>

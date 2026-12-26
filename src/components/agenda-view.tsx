@@ -11,14 +11,17 @@ import {
   GripVertical,
   Inbox,
   MapPin,
+  Mic,
   Plus,
   RefreshCw,
+  Square,
   Trash2,
   X,
 } from 'lucide-react';
 import { ItemRow } from '@/components/item-row';
 import { Tabs } from '@/components/ui';
 import { startGoogleCalendarOAuth } from '@/lib/gcal/oauth';
+import { useDictation } from '@/lib/speech/use-dictation';
 import {
   formatAgendaDayLabel,
   formatClockTime,
@@ -534,8 +537,16 @@ export const AgendaView = memo(function AgendaView({
     setComposerOpen(true);
   }
 
+  const taskDictation = useDictation({
+    onFinalText: (spoken) =>
+      setDraftTitle((prev) =>
+        prev.trim() ? `${prev.trimEnd()} ${spoken}` : spoken
+      ),
+  });
+
   function handleSaveDeadline(e: React.FormEvent) {
     e.preventDefault();
+    taskDictation.stop();
     const title = draftTitle.trim();
     if (!title) return;
     const startM = hhmmToMins(draftStartTime);
@@ -917,14 +928,40 @@ export const AgendaView = memo(function AgendaView({
           onSubmit={handleSaveDeadline}
           className="pos-flow-in flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--accent-sage)]/60 bg-[var(--bg-surface)] p-3"
         >
-          <input
-            type="text"
-            autoFocus
-            value={draftTitle}
-            onChange={(e) => setDraftTitle(e.target.value)}
-            placeholder="Add title (e.g. DSA Practice, Lab Submission)..."
-            className="h-8 min-w-[180px] flex-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
-          />
+          <div className="flex min-w-[200px] flex-1 items-center gap-1.5">
+            <input
+              type="text"
+              autoFocus
+              value={draftTitle}
+              onChange={(e) => setDraftTitle(e.target.value)}
+              placeholder="Add title (e.g. DSA Practice, Lab Submission)..."
+              className="h-8 min-w-0 flex-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={taskDictation.toggle}
+              aria-label={
+                taskDictation.listening
+                  ? 'Stop voice dictation'
+                  : 'Start voice dictation'
+              }
+              aria-pressed={taskDictation.listening}
+              title={
+                taskDictation.listening ? 'Stop dictation' : 'Dictate task'
+              }
+              className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                taskDictation.listening
+                  ? 'border-[var(--accent-terracotta)] bg-[var(--accent-terracotta)]/15 text-[var(--accent-terracotta)]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              {taskDictation.listening ? (
+                <Square className="h-3 w-3 fill-current" />
+              ) : (
+                <Mic className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
           <input
             type="date"
             value={draftDate}

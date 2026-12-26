@@ -345,3 +345,28 @@ create policy "ai_usage_update_own"
   to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
+
+create or replace function public.ai_usage_increment(p_day date, p_user_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  new_count integer;
+begin
+  if (select auth.uid()) is distinct from p_user_id then
+    raise exception 'unauthorized';
+  end if;
+
+  insert into public.ai_usage (user_id, day, count)
+  values (p_user_id, p_day, 1)
+  on conflict (user_id, day)
+  do update set count = public.ai_usage.count + 1
+  returning count into new_count;
+
+  return new_count;
+end;
+$$;
+
+grant execute on function public.ai_usage_increment(date, uuid) to authenticated;

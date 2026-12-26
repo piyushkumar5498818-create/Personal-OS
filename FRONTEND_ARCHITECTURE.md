@@ -1,6 +1,6 @@
 # Knowted — Complete Frontend Architecture & UI/UX Reference
 
-**Total Frontend Codebase (core UI + settings/items):** ~17,365 lines across `src/styles/`, `src/app/`, `src/components/`, `src/components/ui/`, and `src/lib/`.
+**Total Frontend Codebase:** ~24,859 lines across `src/styles/`, `src/app/`, `src/components/`, `src/components/ui/`, and `src/lib/`.
 
 ---
 
@@ -10,6 +10,7 @@
 - **Typography:** `Fraunces` (screen & note titles), `Manrope` (UI & body), `IBM Plex Mono` (timestamps, counts, shortcuts, code) loaded in [`src/app/layout.tsx`](file:///Users/piyushkumar/Task_manager/src/app/layout.tsx)
 - **Icons:** `lucide-react`
 - **Local-First State:** IndexedDB (`Dexie` / `src/lib/db/indexeddb.ts`) + `localStorage` for workspace settings and capture drafts (`knowted:capture-draft-v1`), synced via Supabase (`src/lib/db/use-local-first-sync.ts`)
+- **Voice Dictation:** Reusable Web Speech API hook (`src/lib/speech/use-dictation.ts`) across Capture bar, mobile `(+)` sheet, Capture notes, Note Editor, and Today task creation
 - **Testing & A11y:** Playwright + `@axe-core/playwright` (`tests/e2e/knowted.spec.ts`), WCAG 2.2 AA contrast verifier (`scripts/check-contrast.mjs`)
 
 ---
@@ -30,14 +31,14 @@
 | File | Lines | Role |
 | :--- | ---: | :--- |
 | [`src/app/layout.tsx`](file:///Users/piyushkumar/Task_manager/src/app/layout.tsx) | 49 | Root HTML shell, Google Fonts (`Fraunces`, `Manrope`, `IBM Plex Mono`), viewport `cover` safe-area setup. |
-| [`src/app/page.tsx`](file:///Users/piyushkumar/Task_manager/src/app/page.tsx) | 2,135 | Main 2-pane desktop shell (Left Sidebar + Main Workspace + bottom status footer), top header (`Search`, `Theme`, `⋯ More`, `Sign in`), mobile 5-slot thumb bar (`Today \| Notes \| (+) \| Capture \| More`), mobile `Sheet` drawers, keyboard shortcuts (`Cmd+K`, `N`, `T`, `C`, `/`, `Cmd+B`, `Cmd+,`), IndexedDB/Supabase sync orchestration, and dynamic lazy-loading of `GitWorkspace` and `FloatingGemini`. |
-| [`src/app/login/page.tsx`](file:///Users/piyushkumar/Task_manager/src/app/login/page.tsx) | 226 | Standalone `/login` route with Email + Password (Sign in / Create account), Magic Link, Google OAuth, loading spinner, and success checkmark before routing to `/`. |
+| [`src/app/page.tsx`](file:///Users/piyushkumar/Task_manager/src/app/page.tsx) | 2221 | De-duplicated 2-pane desktop shell (Left Sidebar + Main Workspace), clean mobile header (title, count, sync icon, search icon), mobile 5-slot thumb bar (`Today \| Notes \| (+) \| Capture \| More`), mobile `Sheet` drawers with voice dictation & account/theme controls, keyboard shortcuts (`Cmd+K`, `N`, `T`, `C`, `/`, `Cmd+B` outside inputs, `Cmd+,`), and IndexedDB/Supabase sync orchestration. |
+| [`src/app/login/page.tsx`](file:///Users/piyushkumar/Task_manager/src/app/login/page.tsx) | 247 | Standalone `/login` route with Email + Password (Sign in / Create account), Magic Link, Google OAuth, loading spinner, and success checkmark before routing to `/`. |
 
 ### Navigation Sections (`src/lib/items/constants.ts`, 200 lines)
 - **Primary (`PRIMARY_NAV_SECTIONS`):**
   - `quick` → **Capture** (default landing screen)
   - `agenda` → **Today** (`Today | Upcoming` tabs)
-  - `notes` → **Notes** (folder tree + Markdown/code editor)
+  - `notes` → **Notes** (folder tree + unified live Markdown/code editor)
 - **Secondary (`SECONDARY_NAV_SECTIONS`, under collapsible `Tools`):**
   - `git` → **Git Sandbox**
   - `git-inspector` → **Git Inspector**
@@ -62,65 +63,3107 @@
 
 ---
 
-## 5. Feature Components (`src/components/`)
+## 5. Feature Components & Editor Engine (`src/components/`, `src/lib/`)
 
 | Domain | File | Lines | Role |
 | :--- | :--- | ---: | :--- |
-| **Sidebar** | [`left-nav-rail.tsx`](file:///Users/piyushkumar/Task_manager/src/components/left-nav-rail.tsx) | 310 | Desktop sidebar: `Search ⌘K`, Primary nav, collapsible `Tools` (`Git Sandbox`, `Git Inspector`, `Export backup`), `Settings`, `Keyboard shortcuts`, and `Profile` card. |
-| **Capture** | [`apple-notes-quick.tsx`](file:///Users/piyushkumar/Task_manager/src/components/apple-notes-quick.tsx) | 1,191 | Default **Capture** screen: persistent draft input (`knowted:capture-draft-v1`), inline prefix/time chips (`t:`, `s:`, `n:`, `tomorrow 5pm`), folder filter, List/Gallery views, **Turn into Task**, and **Move to Notes**. |
-| **Capture (Legacy)** | [`quick-capture-bar.tsx`](file:///Users/piyushkumar/Task_manager/src/components/quick-capture-bar.tsx) | 210 | Legacy standalone quick-capture bar (unused by `page.tsx`; candidate for cleanup). |
-| **Today & Upcoming** | [`agenda-view.tsx`](file:///Users/piyushkumar/Task_manager/src/components/agenda-view.tsx) | 1,918 | `Today \| Upcoming` tabs: Today's Overdue (collapsed) + Due today (7-row cap) + Google Calendar events; Upcoming's Month/Week/Day/List draggable timeline. |
-| **Task/Event Row** | [`item-row.tsx`](file:///Users/piyushkumar/Task_manager/src/components/item-row.tsx) | 413 | Task/checklist row with completion toggle, inline edit, due date, and delete. |
-| **Notes Workspace** | [`notes-workspace.tsx`](file:///Users/piyushkumar/Task_manager/src/components/notes-workspace.tsx) | 1,044 | 3-column Notes workspace (Folder tree, Note list, Editor) + lazy-loaded `TerminalPanel` drawer. |
-| **Folder Tree** | [`folder-tree.tsx`](file:///Users/piyushkumar/Task_manager/src/components/folder-tree.tsx) | 527 | Nested folder tree + local directory importer (`src/lib/items/import-folder.ts`). |
-| **Note Editor** | [`note-editor.tsx`](file:///Users/piyushkumar/Task_manager/src/components/note-editor.tsx) | 838 | Markdown & code editor with Edit/Split/Preview modes, line numbers, autocomplete, and image paste. |
-| **Code Blocks** | [`code-block-renderer.tsx`](file:///Users/piyushkumar/Task_manager/src/components/code-block-renderer.tsx) | 388 | Syntax-highlighted code block header with Run/Debug/Copy and HTML/CSS live preview. |
-| **Attachments** | [`note-attachments.tsx`](file:///Users/piyushkumar/Task_manager/src/components/note-attachments.tsx) | 179 | Image/file attachment strip + Supabase Storage upload. |
-| **Terminal & GDB** | [`terminal-panel.tsx`](file:///Users/piyushkumar/Task_manager/src/components/terminal-panel.tsx) | 950 | Bottom terminal drawer with Output, GDB-style Debug call stack/locals, zsh, and Git Status tabs. |
-| **Git Tools** | [`git-workspace.tsx`](file:///Users/piyushkumar/Task_manager/src/components/git-workspace.tsx) | 1,298 | Lazy-loaded Git Sandbox (interactive practice repo + visual commit graph) and Git Inspector. |
-| **AI Assistant** | [`floating-gemini.tsx`](file:///Users/piyushkumar/Task_manager/src/components/floating-gemini.tsx) | 497 | Lazy-loaded draggable floating Gemini AI orb + chat popover. |
-| **AI Panel** | [`copilot-panel.tsx`](file:///Users/piyushkumar/Task_manager/src/components/copilot-panel.tsx) | 419 | Note summarization, error fixing, and code editing panel. |
-| **Command Bar** | [`command-palette.tsx`](file:///Users/piyushkumar/Task_manager/src/components/command-palette.tsx) | 423 | `Cmd+K` / `Ctrl+K` fuzzy command palette + custom shortcut editor. |
-| **Settings Modal** | [`accessibility-modal.tsx`](file:///Users/piyushkumar/Task_manager/src/components/accessibility-modal.tsx) | 602 | Curated themes + Advanced 52-theme disclosure, density, rail widths, editor toggles, and JSON backup/restore. |
-| **Profile & Privacy** | [`profile-dialog.tsx`](file:///Users/piyushkumar/Task_manager/src/components/profile-dialog.tsx) | 333 | First-sign-in handle setup, profile editing, public/private toggle, JSON export, and account deletion. |
-| **Auth Modal (Legacy)** | [`auth-modal.tsx`](file:///Users/piyushkumar/Task_manager/src/components/auth-modal.tsx) | 337 | Modal auth flow (still mounted in `page.tsx` for GCal OAuth prompts alongside `/login`). |
-| **Feedback** | [`feedback-modal.tsx`](file:///Users/piyushkumar/Task_manager/src/components/feedback-modal.tsx) | 223 | In-app beta tester feedback form (`POST /api/feedback` + `localStorage` backup). |
-| **Chrome & Resilience** | [`resize-handle.tsx`](file:///Users/piyushkumar/Task_manager/src/components/resize-handle.tsx), [`custom-select.tsx`](file:///Users/piyushkumar/Task_manager/src/components/custom-select.tsx), [`error-boundary.tsx`](file:///Users/piyushkumar/Task_manager/src/components/error-boundary.tsx), [`error-toast.tsx`](file:///Users/piyushkumar/Task_manager/src/components/error-toast.tsx) | 459 | Drag-resize dividers, themed select dropdown, per-pane error boundary, and global error toast. |
+| **Sidebar** | [`left-nav-rail.tsx`](file:///Users/piyushkumar/Task_manager/src/components/left-nav-rail.tsx) | 352 | Desktop sidebar: `Search ⌘K`, Primary nav, collapsible `Tools` (`Git Sandbox`, `Git Inspector`, `Export backup`), `Settings`, `Keyboard shortcuts`, and unified `Profile` / `Sync` card. |
+| **Capture** | [`apple-notes-quick.tsx`](file:///Users/piyushkumar/Task_manager/src/components/apple-notes-quick.tsx) | 1411 | Default **Capture** screen: single-pane mobile list → pushed editor, persistent draft input (`knowted:capture-draft-v1`), mic dictation, inline prefix/time chips (`t:`, `s:`, `n:`, `tomorrow 5pm`), collapsible mobile Folders, and single-window `UnifiedNoteEditor`. |
+| **Unified Editor** | [`unified-note-editor.tsx`](file:///Users/piyushkumar/Task_manager/src/components/unified-note-editor.tsx) | 532 | Single-window live Markdown + syntax-highlighted editable code block editor with visible ` ```lang ` fences, Run/Debug buttons, breakpoints, and double-click `"Add another code snippet here?"` popover. |
+| **Live Prose** | [`live-prose-block.tsx`](file:///Users/piyushkumar/Task_manager/src/components/live-prose-block.tsx) | 130 | Real-time `contentEditable` prose block supporting `Cmd+B` (**bold**), `Cmd+I` (*italic*), headings, and double-click snippet insertion. |
+| **Block Parser** | [`markdown-blocks.ts`](file:///Users/piyushkumar/Task_manager/src/lib/editor/markdown-blocks.ts) | 246 | Round-trip parser/serializer between Markdown (`**bold**`, `*italic*`, headings, ` ```lang ` fences) and structured `DocBlock[]` + live HTML. |
+| **Voice Dictation** | [`use-dictation.ts`](file:///Users/piyushkumar/Task_manager/src/lib/speech/use-dictation.ts) | 191 | Shared Web Speech API hook with secure-context guard, live interim transcript, and error mapping. |
+| **Today & Upcoming** | [`agenda-view.tsx`](file:///Users/piyushkumar/Task_manager/src/components/agenda-view.tsx) | 1955 | `Today \| Upcoming` tabs with mic dictation in task composer, collapsed Overdue, Due today, Google Calendar events, and Month/Week/Day/List draggable timeline. |
+| **Notes Workspace** | [`notes-workspace.tsx`](file:///Users/piyushkumar/Task_manager/src/components/notes-workspace.tsx) | 1052 | 3-column Notes workspace (Folder tree, Note list, Editor) + lazy-loaded `TerminalPanel` drawer. |
+| **Note Editor** | [`note-editor.tsx`](file:///Users/piyushkumar/Task_manager/src/components/note-editor.tsx) | 1154 | Unified `Live \| Raw` note editor with `Cmd+B`/`Cmd+I` toolbar, mic dictation, visible code fences, mobile `Ask AI` bottom sheet, Version History, and image paste. |
+| **AI Panel** | [`copilot-panel.tsx`](file:///Users/piyushkumar/Task_manager/src/components/copilot-panel.tsx) | 425 | Scoped **Ask AI** (`Selection`, `Code block`, `Whole note`), privacy disclosure, LCS diff preview (`Apply` / `Discard`), and snapshot Undo. |
+| **Code Blocks** | [`code-block-renderer.tsx`](file:///Users/piyushkumar/Task_manager/src/components/code-block-renderer.tsx) | 503 | Syntax-highlighted code block renderer with Run/Debug/Copy and HTML/CSS live preview. |
+| **Terminal & GDB** | [`terminal-panel.tsx`](file:///Users/piyushkumar/Task_manager/src/components/terminal-panel.tsx) | 991 | Bottom terminal drawer with Output, GDB-style Debug call stack/locals, zsh, and Git Status tabs. |
+| **Git Tools** | [`git-workspace.tsx`](file:///Users/piyushkumar/Task_manager/src/components/git-workspace.tsx) | 1298 | Lazy-loaded Git Sandbox (interactive practice repo + visual commit graph) and Git Inspector. |
 
 ---
 
 ## 6. Key UI/UX Mending Opportunities (Next Refactor Targets)
 
 1. **Decompose Large Monolith Files:**
-   - `src/app/page.tsx` (2,135 lines) mixes shell layout, IndexedDB/Supabase CRUD, GCal sync, theme popover, and mobile sheets. Extracting `TopBar`, `ThemePopover`, and `useWorkspaceController` will make UI iteration much faster.
-   - `src/components/agenda-view.tsx` (1,918 lines) and `src/components/apple-notes-quick.tsx` (1,191 lines) can each be split into separate list, composer, and timeline subcomponents.
+   - `src/app/page.tsx` (2221 lines) mixes shell layout, IndexedDB/Supabase CRUD, GCal sync, theme popover, and mobile sheets. Extracting `TopBar`, `ThemePopover`, and `useWorkspaceController` will make UI iteration faster.
 2. **Finish Token Migration:**
-   - Older components still reference legacy variable names (`--ink-primary`, `--ink-muted`, `--accent-sage`, `--border-hairline`) and hardcoded Tailwind radii (`rounded-lg`, `rounded-xl`, `rounded-2xl`) instead of the unified `--text`, `--text-muted`, `--accent`, `--border`, and `--radius-sm/md/lg` tokens.
-3. **Remove Legacy Unused Components:**
-   - `src/components/quick-capture-bar.tsx` (210 lines) is no longer needed now that `AppleNotesQuick` has its own inline capture bar and mobile uses the `(+)` `Sheet`.
-4. **List Virtualization for 2,000+ Items:**
-   - `AppleNotesQuick` and `NotesWorkspace` currently render all filtered rows in the DOM; adding windowing/pagination will keep scrolling at 60fps with large note archives.
-5. **Modal Consolidation:**
-   - Migrate `AccessibilityModal`, `FeedbackModal`, `CommandPalette`, and `AuthModal` onto the standardized `<Dialog>` primitive in `src/components/ui/dialog.tsx` so every modal shares identical focus trapping, `Escape` handling, and animations.
+   - Older components still reference legacy variable names (`--ink-primary`, `--ink-muted`, `--accent-sage`, `--border-hairline`) alongside the unified `--text`, `--text-muted`, `--accent`, `--border`, and `--radius-sm/md/lg` tokens.
+3. **Checklist Live Toggle in Prose Blocks:**
+   - Render `- [ ]` lines inside `LiveProseBlock` as clickable inline checkboxes while preserving Markdown round-tripping.
 
 ---
 
 ## 7. Verbatim Frontend & Gemini Source Code
 
-### `src/app/page.tsx (Header, Sidebar, Workspace, Footer, Mobile Sheets & Modals: L1140-end)`
+### `src/lib/editor/markdown-blocks.ts`
+
+```ts
+/**
+ * Utilities for splitting a Markdown note into prose blocks and fenced code blocks,
+ * and converting between inline Markdown (**bold**, *italic*, `code`, ## headings, - [ ] checklists)
+ * and clean HTML for single-window live editing.
+ */
+
+export type DocBlock =
+  | {
+      id: string;
+      kind: 'prose';
+      content: string;
+    }
+  | {
+      id: string;
+      kind: 'code';
+      language: string;
+      code: string;
+      startLine: number;
+    };
+
+export const SNIPPET_LANGUAGES = [
+  { value: 'cpp', label: 'C++' },
+  { value: 'c', label: 'C' },
+  { value: 'python', label: 'Python' },
+  { value: 'js', label: 'JavaScript' },
+  { value: 'html', label: 'HTML' },
+  { value: 'css', label: 'CSS' },
+] as const;
+
+/** Parse a full Markdown body into alternating prose and fenced code blocks. */
+export function parseMarkdownBlocks(body: string): DocBlock[] {
+  const lines = body.split(/\r?\n/);
+  const blocks: DocBlock[] = [];
+  let proseBuffer: string[] = [];
+  let i = 0;
+
+  const flushProse = (force = false) => {
+    if (proseBuffer.length > 0 || force) {
+      blocks.push({
+        id: `prose-${blocks.length}`,
+        kind: 'prose',
+        content: proseBuffer.join('\n'),
+      });
+      proseBuffer = [];
+    }
+  };
+
+  while (i < lines.length) {
+    const line = lines[i];
+    const fenceMatch = line.match(/^```([a-zA-Z0-9_+-]*)\s*$/);
+    if (fenceMatch) {
+      flushProse(blocks.length === 0);
+      const language = (fenceMatch[1] || 'cpp').toLowerCase();
+      const startLine = i + 2; // 1-indexed first line of code inside fence
+      const codeLines: string[] = [];
+      i += 1;
+      while (i < lines.length && !/^```\s*$/.test(lines[i])) {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length && /^```\s*$/.test(lines[i])) {
+        i += 1;
+      }
+      blocks.push({
+        id: `code-${blocks.length}`,
+        kind: 'code',
+        language,
+        code: codeLines.join('\n'),
+        startLine,
+      });
+      continue;
+    }
+
+    proseBuffer.push(line);
+    i += 1;
+  }
+
+  flushProse(blocks.length === 0);
+
+  // Ensure there is always a trailing prose block after a code block so users can type below it
+  const last = blocks[blocks.length - 1];
+  if (last && last.kind === 'code') {
+    blocks.push({
+      id: `prose-${blocks.length}`,
+      kind: 'prose',
+      content: '',
+    });
+  }
+
+  return blocks;
+}
+
+/** Serialize DocBlock[] back into a canonical Markdown string. */
+export function serializeMarkdownBlocks(blocks: DocBlock[]): string {
+  const parts: string[] = [];
+  for (let i = 0; i < blocks.length; i += 1) {
+    const block = blocks[i];
+    if (block.kind === 'prose') {
+      // Skip trailing empty prose block if it's the very last block after a code block and empty
+      if (
+        i === blocks.length - 1 &&
+        blocks.length > 1 &&
+        blocks[i - 1]?.kind === 'code' &&
+        block.content === ''
+      ) {
+        continue;
+      }
+      parts.push(block.content);
+    } else {
+      parts.push(`\`\`\`${block.language || 'cpp'}\n${block.code}\n\`\`\``);
+    }
+  }
+  return parts.join('\n');
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+/** Convert inline Markdown (**bold**, *italic*, `code`) into safe HTML. */
+function inlineMarkdownToHtml(line: string): string {
+  let html = escapeHtml(line);
+  // Inline code
+  html = html.replace(
+    /`([^`]+)`/g,
+    '<code class="rounded bg-[var(--bg-surface)] px-1 py-0.5 font-mono text-[0.9em] text-[var(--accent-peach)]">$1</code>'
+  );
+  // Bold (**text**)
+  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  // Italic (*text*)
+  html = html.replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, '$1<em>$2</em>');
+  return html;
+}
+
+/** Convert a Markdown prose block into clean HTML for live contentEditable rendering. */
+export function proseMarkdownToHtml(markdown: string): string {
+  if (!markdown) return '';
+  const lines = markdown.split('\n');
+  return lines
+    .map((line) => {
+      if (!line.trim()) return '<div><br></div>';
+      const h1 = line.match(/^#\s+(.+)$/);
+      if (h1) {
+        return `<div data-md-heading="1" class="font-serif text-xl font-semibold text-[var(--ink-primary)]">${inlineMarkdownToHtml(h1[1])}</div>`;
+      }
+      const h2 = line.match(/^##\s+(.+)$/);
+      if (h2) {
+        return `<div data-md-heading="2" class="font-serif text-lg font-medium text-[var(--ink-primary)]">${inlineMarkdownToHtml(h2[1])}</div>`;
+      }
+      const h3 = line.match(/^###\s+(.+)$/);
+      if (h3) {
+        return `<div data-md-heading="3" class="font-serif text-base font-medium text-[var(--ink-primary)]">${inlineMarkdownToHtml(h3[1])}</div>`;
+      }
+      return `<div>${inlineMarkdownToHtml(line)}</div>`;
+    })
+    .join('');
+}
+
+function serializeInlineNodes(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return (node.textContent ?? '').replace(/\u00a0/g, ' ');
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) {
+    return '';
+  }
+  const el = node as HTMLElement;
+  const tag = el.tagName.toLowerCase();
+  if (tag === 'br') return '';
+
+  let inner = '';
+  el.childNodes.forEach((child) => {
+    inner += serializeInlineNodes(child);
+  });
+
+  if (tag === 'strong' || tag === 'b') {
+    return inner ? `**${inner}**` : '';
+  }
+  if (tag === 'em' || tag === 'i') {
+    return inner ? `*${inner}*` : '';
+  }
+  if (tag === 'code') {
+    return inner ? `\`${inner}\`` : '';
+  }
+  if (tag === 'span') {
+    const fw = el.style.fontWeight;
+    const fs = el.style.fontStyle;
+    let out = inner;
+    if (fw === 'bold' || Number(fw) >= 600) out = out ? `**${out}**` : '';
+    if (fs === 'italic') out = out ? `*${out}*` : '';
+    return out;
+  }
+  return inner;
+}
+
+/** Convert contentEditable DOM inside a prose block back into clean Markdown. */
+export function htmlElementToProseMarkdown(root: HTMLElement): string {
+  const lines: string[] = [];
+
+  const pushBlock = (el: HTMLElement) => {
+    const heading = el.getAttribute('data-md-heading');
+    const text = serializeInlineNodes(el);
+    if (heading === '1') {
+      lines.push(`# ${text}`);
+    } else if (heading === '2') {
+      lines.push(`## ${text}`);
+    } else if (heading === '3') {
+      lines.push(`### ${text}`);
+    } else {
+      lines.push(text);
+    }
+  };
+
+  if (root.childNodes.length === 0) return '';
+
+  let inlineAcc = '';
+  const flushInline = () => {
+    if (inlineAcc !== '') {
+      lines.push(inlineAcc);
+      inlineAcc = '';
+    }
+  };
+
+  root.childNodes.forEach((child) => {
+    if (child.nodeType === Node.TEXT_NODE) {
+      inlineAcc += (child.textContent ?? '').replace(/\u00a0/g, ' ');
+    } else if (child.nodeType === Node.ELEMENT_NODE) {
+      const el = child as HTMLElement;
+      const tag = el.tagName.toLowerCase();
+      if (tag === 'div' || tag === 'p') {
+        flushInline();
+        pushBlock(el);
+      } else if (tag === 'br') {
+        flushInline();
+        if (lines.length === 0) lines.push('');
+      } else {
+        inlineAcc += serializeInlineNodes(el);
+      }
+    }
+  });
+  flushInline();
+
+  return lines.join('\n');
+}
+```
+
+### `src/components/live-prose-block.tsx`
 
 ```tsx
-        return Array.from(map.values());
+'use client';
+
+import { useEffect, useRef } from 'react';
+import {
+  htmlElementToProseMarkdown,
+  proseMarkdownToHtml,
+} from '@/lib/editor/markdown-blocks';
+
+interface LiveProseBlockProps {
+  value: string;
+  placeholder?: string;
+  onChange: (nextMarkdown: string) => void;
+  onDoubleClickInsert?: (coords: { x: number; y: number }) => void;
+  onFocusBlock?: () => void;
+  onSelectionText?: (text: string) => void;
+  className?: string;
+}
+
+export function LiveProseBlock({
+  value,
+  placeholder = 'Write documentation, notes, or double-click to insert a code snippet…',
+  onChange,
+  onDoubleClickInsert,
+  onFocusBlock,
+  onSelectionText,
+  className = '',
+}: LiveProseBlockProps) {
+  const editorRef = useRef<HTMLDivElement>(null);
+  const lastSyncedRef = useRef<string>(value);
+  const isComposingRef = useRef(false);
+
+  // Sync external value changes (note switch, AI apply, dictation) without clobbering active typing
+  useEffect(() => {
+    const el = editorRef.current;
+    if (!el) return;
+    if (value === lastSyncedRef.current) return;
+    lastSyncedRef.current = value;
+    el.innerHTML = proseMarkdownToHtml(value);
+  }, [value]);
+
+  // Initial mount hydration
+  useEffect(() => {
+    const el = editorRef.current;
+    if (!el) return;
+    el.innerHTML = proseMarkdownToHtml(value);
+    lastSyncedRef.current = value;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function syncFromDom() {
+    const el = editorRef.current;
+    if (!el) return;
+    const md = htmlElementToProseMarkdown(el);
+    lastSyncedRef.current = md;
+    onChange(md);
+  }
+
+  function reportSelection() {
+    if (!onSelectionText) return;
+    const sel = window.getSelection();
+    const el = editorRef.current;
+    if (!sel || !el || sel.rangeCount === 0) {
+      onSelectionText('');
+      return;
+    }
+    if (el.contains(sel.anchorNode)) {
+      onSelectionText(sel.toString());
+    }
+  }
+
+  return (
+    <div
+      ref={editorRef}
+      contentEditable
+      suppressContentEditableWarning
+      role="textbox"
+      aria-multiline="true"
+      aria-label="Note documentation editor"
+      data-placeholder={placeholder}
+      onFocus={() => onFocusBlock?.()}
+      onInput={() => {
+        if (!isComposingRef.current) {
+          syncFromDom();
+        }
+      }}
+      onCompositionStart={() => {
+        isComposingRef.current = true;
+      }}
+      onCompositionEnd={() => {
+        isComposingRef.current = false;
+        syncFromDom();
+      }}
+      onMouseUp={reportSelection}
+      onKeyUp={reportSelection}
+      onDoubleClick={(e) => {
+        if (!onDoubleClickInsert) return;
+        // Let word-selection happen on text if Shift is held; otherwise offer quick snippet insertion
+        const sel = window.getSelection();
+        const selected = sel?.toString().trim() ?? '';
+        // If user double-clicked on empty area or whitespace (no word selected), show popup immediately;
+        // if they double-clicked at the end of a line / empty line, also show popup.
+        if (!selected || e.target === editorRef.current) {
+          onDoubleClickInsert({ x: e.clientX, y: e.clientY });
+        }
+      }}
+      onKeyDown={(e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+          e.preventDefault();
+          e.stopPropagation();
+          document.execCommand('bold');
+          syncFromDom();
+          return;
+        }
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'i') {
+          e.preventDefault();
+          e.stopPropagation();
+          document.execCommand('italic');
+          syncFromDom();
+          return;
+        }
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          document.execCommand('insertText', false, '  ');
+          syncFromDom();
+        }
+      }}
+      className={`min-h-[36px] w-full whitespace-pre-wrap break-words text-[15px] leading-relaxed text-[var(--ink-primary)] focus:outline-none empty:before:pointer-events-none empty:before:text-[var(--ink-muted)] empty:before:content-[attr(data-placeholder)] [&_strong]:font-semibold [&_strong]:text-[var(--ink-primary)] [&_em]:italic ${className}`}
+    />
+  );
+}
+```
+
+### `src/components/unified-note-editor.tsx`
+
+```tsx
+'use client';
+
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bug,
+  Check,
+  Code2,
+  Copy,
+  Play,
+  Plus,
+  RefreshCw,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { LiveProseBlock } from '@/components/live-prose-block';
+import type { TerminalOutputPayload } from '@/components/terminal-panel';
+import type { HtmlPreviewPayload } from '@/components/code-block-renderer';
+import { apiUrl } from '@/lib/api/base-url';
+import { safeRandomUUID } from '@/lib/db/indexeddb';
+import { tokenizeCodeVerbatim, type TokenKind } from '@/lib/code/highlight';
+import {
+  parseMarkdownBlocks,
+  serializeMarkdownBlocks,
+  SNIPPET_LANGUAGES,
+  type DocBlock,
+} from '@/lib/editor/markdown-blocks';
+
+const TOKEN_COLOR_CLASS: Record<TokenKind, string> = {
+  plain: 'text-[var(--ink-primary)]',
+  keyword: 'text-[var(--syn-keyword)]',
+  type: 'text-[var(--syn-type)]',
+  string: 'text-[var(--syn-string)]',
+  number: 'text-[var(--syn-number)]',
+  comment: 'text-[var(--syn-comment)] italic',
+  func: 'text-[var(--syn-func)]',
+};
+
+interface EditableCodeCardProps {
+  block: Extract<DocBlock, { kind: 'code' }>;
+  showLineNumbers?: boolean;
+  breakpoints?: Set<number>;
+  onToggleBreakpoint?: (globalLine: number) => void;
+  stdinText?: string;
+  onChangeCode: (nextCode: string) => void;
+  onChangeLanguage: (nextLang: string) => void;
+  onDeleteBlock: () => void;
+  onTerminalResult?: (payload: TerminalOutputPayload) => void;
+  onOpenHtmlPreview?: (payload: HtmlPreviewPayload) => void;
+  onSelectCode?: (text: string) => void;
+}
+
+function EditableCodeCard({
+  block,
+  showLineNumbers = true,
+  breakpoints,
+  onToggleBreakpoint,
+  stdinText = '',
+  onChangeCode,
+  onChangeLanguage,
+  onDeleteBlock,
+  onTerminalResult,
+  onOpenHtmlPreview,
+  onSelectCode,
+}: EditableCodeCardProps) {
+  const [copied, setCopied] = useState(false);
+  const [running, setRunning] = useState(false);
+  const preRef = useRef<HTMLPreElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const langLower = block.language.toLowerCase();
+  const isHtmlOrCss = langLower === 'html' || langLower === 'css';
+  const isJs =
+    langLower === 'js' || langLower === 'javascript' || langLower === 'ts';
+  const isCompiledOrPython = ['c', 'cpp', 'c++', 'py', 'python'].includes(
+    langLower
+  );
+  const isRunnable = isHtmlOrCss || isJs || isCompiledOrPython;
+  const isDebuggable = ['c', 'cpp', 'c++', 'py', 'python'].includes(langLower);
+
+  const lines = useMemo(() => block.code.split('\n'), [block.code]);
+  const tokens = useMemo(
+    () => tokenizeCodeVerbatim(block.code, block.language),
+    [block.code, block.language]
+  );
+
+  async function handleRun(debug = false) {
+    if (isHtmlOrCss) {
+      const id = safeRandomUUID();
+      const kind = langLower === 'html' ? 'html' : 'css';
+      const srcDoc =
+        kind === 'html'
+          ? block.code
+          : `<!doctype html><html><head><style>${block.code}</style></head><body><div class="preview">CSS Preview</div></body></html>`;
+      onOpenHtmlPreview?.({
+        title: `${kind.toUpperCase()} Preview`,
+        srcDoc,
+        kind,
       });
-      triggerPush();
-    },
-    [triggerPush, user?.id]
+      void id;
+      return;
+    }
+
+    if (isJs) {
+      try {
+        const logs: string[] = [];
+        const origLog = console.log;
+        console.log = (...args: unknown[]) => {
+          logs.push(args.map((a) => String(a)).join(' '));
+        };
+        try {
+          new Function(block.code)();
+        } finally {
+          console.log = origLog;
+        }
+        onTerminalResult?.({
+          ok: true,
+          exitCode: 0,
+          stdout: logs.join('\n') || '(Executed with no console output)',
+          stderr: '',
+          language: 'js',
+        });
+      } catch (err) {
+        onTerminalResult?.({
+          ok: false,
+          exitCode: 1,
+          stdout: '',
+          stderr: err instanceof Error ? err.message : 'Execution error',
+          language: 'js',
+        });
+      }
+      return;
+    }
+
+    if (!isCompiledOrPython) return;
+
+    setRunning(true);
+    try {
+      const blockBreakpoints = breakpoints
+        ? Array.from(breakpoints)
+            .map((b) => b - block.startLine + 1)
+            .filter((b) => b >= 1 && b <= lines.length)
+        : [];
+
+      const res = await fetch(apiUrl('/api/code/run'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          language: langLower,
+          code: block.code,
+          stdin: stdinText,
+          debug,
+          breakpoints: blockBreakpoints,
+        }),
+      });
+      const data = (await res.json()) as TerminalOutputPayload;
+      onTerminalResult?.(data);
+    } catch {
+      onTerminalResult?.({
+        ok: false,
+        exitCode: 1,
+        stdout: '',
+        stderr: 'Could not reach code runner.',
+        language: langLower,
+      });
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  return (
+    <div className="my-2 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+      {/* Visible Fence Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 px-3 py-1.5">
+        <div className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--ink-muted)]">
+          <span className="text-[var(--accent-peach)]">```</span>
+          <select
+            aria-label="Code block language"
+            value={block.language}
+            onChange={(e) => onChangeLanguage(e.target.value)}
+            className="rounded border border-transparent bg-transparent py-0.5 font-mono text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--border-hairline)] focus:border-[var(--accent)] focus:outline-none"
+          >
+            {SNIPPET_LANGUAGES.map((opt) => (
+              <option
+                key={opt.value}
+                value={opt.value}
+                className="bg-[var(--bg-canvas)] text-[var(--ink-primary)]"
+              >
+                {opt.value}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {isRunnable ? (
+            <button
+              type="button"
+              disabled={running}
+              onClick={() => void handleRun(false)}
+              className="inline-flex h-6 items-center gap-1 rounded border border-[var(--accent)]/40 bg-[var(--accent)]/15 px-2 font-mono text-[10px] font-medium text-[var(--accent)] hover:bg-[var(--accent)]/25 disabled:opacity-50"
+            >
+              {running ? (
+                <RefreshCw className="h-3 w-3 animate-spin" />
+              ) : (
+                <Play className="h-3 w-3" />
+              )}
+              <span>{isHtmlOrCss ? 'Preview' : 'Run'}</span>
+            </button>
+          ) : null}
+          {isDebuggable && onTerminalResult ? (
+            <button
+              type="button"
+              disabled={running}
+              onClick={() => void handleRun(true)}
+              className="inline-flex h-6 items-center gap-1 rounded border border-[var(--accent-peach)]/40 bg-[var(--accent-peach)]/15 px-2 font-mono text-[10px] font-medium text-[var(--accent-peach)] hover:bg-[var(--accent-peach)]/25 disabled:opacity-50"
+            >
+              <Bug className="h-3 w-3" />
+              <span>Debug</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(block.code);
+                setCopied(true);
+                window.setTimeout(() => setCopied(false), 1500);
+              } catch {
+                // ignore
+              }
+            }}
+            title="Copy snippet"
+            aria-label="Copy snippet"
+            className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--ink-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+          >
+            {copied ? (
+              <Check className="h-3 w-3 text-[var(--accent)]" />
+            ) : (
+              <Copy className="h-3 w-3" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onDeleteBlock}
+            title="Remove code block"
+            aria-label="Remove code block"
+            className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--ink-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--accent-terracotta)]"
+          >
+            <Trash2 className="h-3 w-3" />
+          </button>
+        </div>
+      </div>
+
+      {/* Editable Syntax-Highlighted Code Surface */}
+      <div className="relative flex overflow-x-auto bg-[var(--bg-surface)]/40">
+        {showLineNumbers ? (
+          <div className="w-10 shrink-0 select-none border-r border-[var(--border-hairline)] bg-[var(--bg-canvas)]/30 py-3 pr-2 text-right font-mono text-[12px] leading-[1.6] text-[var(--ink-muted)]">
+            {lines.map((_, idx) => {
+              const globalLine = block.startLine + idx;
+              const hasBp = breakpoints?.has(globalLine) ?? false;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => onToggleBreakpoint?.(globalLine)}
+                  title={
+                    hasBp
+                      ? `Remove breakpoint (line ${idx + 1})`
+                      : `Add breakpoint (line ${idx + 1})`
+                  }
+                  className="flex w-full items-center justify-end gap-1 hover:text-[var(--ink-primary)]"
+                >
+                  {hasBp ? (
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-terracotta)]" />
+                  ) : null}
+                  <span>{idx + 1}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+
+        <div className="relative min-w-0 flex-1">
+          <pre
+            ref={preRef}
+            aria-hidden="true"
+            className="pointer-events-none m-0 overflow-hidden whitespace-pre-wrap break-words p-3 font-mono text-[13px] leading-[1.6]"
+          >
+            {tokens.length === 0
+              ? ' '
+              : tokens.map((seg, segIdx) => (
+                  <span key={segIdx} className={TOKEN_COLOR_CLASS[seg.kind]}>
+                    {seg.text}
+                  </span>
+                ))}
+          </pre>
+
+          <textarea
+            ref={textareaRef}
+            value={block.code}
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+            rows={Math.max(3, lines.length)}
+            onChange={(e) => onChangeCode(e.target.value)}
+            onSelect={(e) => {
+              if (!onSelectCode) return;
+              const { selectionStart, selectionEnd, value } = e.currentTarget;
+              onSelectCode(
+                selectionEnd > selectionStart
+                  ? value.slice(selectionStart, selectionEnd)
+                  : ''
+              );
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Tab') {
+                e.preventDefault();
+                const el = e.currentTarget;
+                const start = el.selectionStart;
+                const end = el.selectionEnd;
+                const next =
+                  block.code.slice(0, start) + '  ' + block.code.slice(end);
+                onChangeCode(next);
+                requestAnimationFrame(() => {
+                  el.setSelectionRange(start + 2, start + 2);
+                });
+              }
+            }}
+            className="absolute inset-0 h-full w-full resize-none overflow-hidden bg-transparent p-3 font-mono text-[13px] leading-[1.6] text-transparent caret-[var(--ink-primary)] selection:bg-[var(--accent)]/25 focus:outline-none"
+          />
+        </div>
+      </div>
+
+      {/* Closing Fence Indicator */}
+      <div className="border-t border-[var(--border-hairline)]/60 bg-[var(--bg-canvas)]/40 px-3 py-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
+        <span className="text-[var(--accent-peach)]">```</span>
+      </div>
+    </div>
+  );
+}
+
+interface UnifiedNoteEditorProps {
+  body: string;
+  onChangeBody: (nextBody: string) => void;
+  showLineNumbers?: boolean;
+  breakpoints?: Set<number>;
+  onToggleBreakpoint?: (globalLine: number) => void;
+  stdinText?: string;
+  onTerminalResult?: (payload: TerminalOutputPayload) => void;
+  onOpenHtmlPreview?: (payload: HtmlPreviewPayload) => void;
+  onSelectionChange?: (selectedText: string) => void;
+  placeholder?: string;
+}
+
+export function UnifiedNoteEditor({
+  body,
+  onChangeBody,
+  showLineNumbers = true,
+  breakpoints,
+  onToggleBreakpoint,
+  stdinText = '',
+  onTerminalResult,
+  onOpenHtmlPreview,
+  onSelectionChange,
+  placeholder,
+}: UnifiedNoteEditorProps) {
+  const blocks = useMemo(() => parseMarkdownBlocks(body), [body]);
+  const [insertPopup, setInsertPopup] = useState<{
+    x: number;
+    y: number;
+    afterIndex: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!insertPopup) return;
+    function handleEsc(e: KeyboardEvent) {
+      if (e.key === 'Escape') setInsertPopup(null);
+    }
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [insertPopup]);
+
+  function updateBlock(index: number, nextBlock: DocBlock) {
+    const next = blocks.map((b, idx) => (idx === index ? nextBlock : b));
+    onChangeBody(serializeMarkdownBlocks(next));
+  }
+
+  function removeBlock(index: number) {
+    const next = blocks.filter((_, idx) => idx !== index);
+    onChangeBody(serializeMarkdownBlocks(next));
+  }
+
+  function insertCodeSnippetAt(afterIndex: number, language: string) {
+    const nextBlocks = [...blocks];
+    nextBlocks.splice(afterIndex + 1, 0, {
+      id: `code-new-${afterIndex + 1}`,
+      kind: 'code',
+      language,
+      code: '',
+      startLine: 1,
+    });
+    onChangeBody(serializeMarkdownBlocks(nextBlocks));
+    setInsertPopup(null);
+  }
+
+  return (
+    <div
+      className="relative min-h-full flex-1 px-4 py-4 md:px-6"
+      onDoubleClick={(e) => {
+        if (e.target === e.currentTarget) {
+          setInsertPopup({
+            x: e.clientX,
+            y: e.clientY,
+            afterIndex: blocks.length - 1,
+          });
+        }
+      }}
+    >
+      <div className="mx-auto max-w-3xl space-y-2">
+        {blocks.map((block, index) => (
+          <Fragment key={`${block.kind}-${index}`}>
+            {block.kind === 'prose' ? (
+              <LiveProseBlock
+                value={block.content}
+                placeholder={
+                  index === 0
+                    ? placeholder ??
+                      'Write documentation or notes (Cmd+B bold, Cmd+I italic)… double-click to add a code snippet'
+                    : 'Continue writing or double-click to add another code snippet…'
+                }
+                onChange={(nextMarkdown) =>
+                  updateBlock(index, { ...block, content: nextMarkdown })
+                }
+                onDoubleClickInsert={(coords) =>
+                  setInsertPopup({
+                    x: coords.x,
+                    y: coords.y,
+                    afterIndex: index,
+                  })
+                }
+                onSelectionText={onSelectionChange}
+              />
+            ) : (
+              <EditableCodeCard
+                block={block}
+                showLineNumbers={showLineNumbers}
+                breakpoints={breakpoints}
+                onToggleBreakpoint={onToggleBreakpoint}
+                stdinText={stdinText}
+                onChangeCode={(nextCode) =>
+                  updateBlock(index, { ...block, code: nextCode })
+                }
+                onChangeLanguage={(nextLang) =>
+                  updateBlock(index, { ...block, language: nextLang })
+                }
+                onDeleteBlock={() => removeBlock(index)}
+                onTerminalResult={onTerminalResult}
+                onOpenHtmlPreview={onOpenHtmlPreview}
+                onSelectCode={onSelectionChange}
+              />
+            )}
+          </Fragment>
+        ))}
+
+        <button
+          type="button"
+          onClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            setInsertPopup({
+              x: rect.left,
+              y: rect.top,
+              afterIndex: blocks.length - 1,
+            });
+          }}
+          className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-dashed border-[var(--border-hairline)] px-2.5 py-1 font-mono text-[11px] text-[var(--ink-muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--ink-primary)]"
+        >
+          <Plus className="h-3 w-3" />
+          <span>Add code snippet</span>
+        </button>
+      </div>
+
+      {/* Double-click "Insert another code snippet here?" Popover */}
+      {insertPopup ? (
+        <div
+          className="fixed inset-0 z-50"
+          onClick={() => setInsertPopup(null)}
+        >
+          <div
+            role="dialog"
+            aria-label="Insert code snippet"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              left: `${Math.min(Math.max(12, insertPopup.x - 20), typeof window !== 'undefined' ? window.innerWidth - 290 : insertPopup.x)}px`,
+              top: `${Math.min(Math.max(12, insertPopup.y + 8), typeof window !== 'undefined' ? window.innerHeight - 170 : insertPopup.y)}px`,
+              boxShadow: 'var(--shadow-floating)',
+            }}
+            className="kt-menu-enter fixed w-72 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--bg-canvas)] p-3"
+          >
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-mono text-[11px] font-medium text-[var(--ink-primary)]">
+                <Code2 className="h-3.5 w-3.5 text-[var(--accent-peach)]" />
+                <span>Add another code snippet here?</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInsertPopup(null)}
+                aria-label="Close snippet prompt"
+                className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 font-mono text-[11px]">
+              {SNIPPET_LANGUAGES.map((lang) => (
+                <button
+                  key={lang.value}
+                  type="button"
+                  onClick={() =>
+                    insertCodeSnippetAt(insertPopup.afterIndex, lang.value)
+                  }
+                  className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-1.5 text-center text-[var(--ink-primary)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent)]/15"
+                >
+                  {lang.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+```
+
+### `src/lib/speech/use-dictation.ts`
+
+```ts
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  length: number;
+  [index: number]: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: {
+    length: number;
+    [index: number]: SpeechRecognitionResultLike;
+  };
+}
+
+interface SpeechRecognitionErrorEventLike {
+  error: string;
+}
+
+interface SpeechRecognitionInstance {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionInstance;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionConstructor;
+    webkitSpeechRecognition?: SpeechRecognitionConstructor;
+  };
+  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
+}
+
+export interface UseDictationOptions {
+  onFinalText: (text: string) => void;
+  lang?: string;
+}
+
+export function useDictation({ onFinalText, lang }: UseDictationOptions) {
+  const [supported] = useState<boolean>(() => Boolean(getSpeechRecognitionCtor()));
+  const [listening, setListening] = useState(false);
+  const [interimText, setInterimText] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const onFinalRef = useRef(onFinalText);
+
+  useEffect(() => {
+    onFinalRef.current = onFinalText;
+  }, [onFinalText]);
+
+  const stop = useCallback(() => {
+    const rec = recognitionRef.current;
+    if (rec) {
+      recognitionRef.current = null;
+      try {
+        rec.stop();
+      } catch {
+        // ignore if already stopped
+      }
+    }
+    setListening(false);
+    setInterimText('');
+  }, []);
+
+  const start = useCallback(() => {
+    setError(null);
+
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      setError('Dictation requires HTTPS or localhost.');
+      return;
+    }
+
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      setError('Dictation is not supported in this browser.');
+      return;
+    }
+
+    if (recognitionRef.current) {
+      stop();
+      return;
+    }
+
+    const rec = new Ctor();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang =
+      lang ??
+      (typeof navigator !== 'undefined' ? navigator.language : 'en-US') ??
+      'en-US';
+
+    rec.onresult = (event) => {
+      let interim = '';
+      let finalChunk = '';
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        const res = event.results[i];
+        const transcript = res[0]?.transcript ?? '';
+        if (res.isFinal) {
+          finalChunk += transcript;
+        } else {
+          interim += transcript;
+        }
+      }
+      setInterimText(interim.trim());
+      const cleaned = finalChunk.trim();
+      if (cleaned) {
+        onFinalRef.current(cleaned);
+      }
+    };
+
+    rec.onerror = (event) => {
+      if (event.error === 'aborted') return;
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        setError('Microphone permission denied.');
+      } else if (event.error === 'no-speech') {
+        setError('No speech detected.');
+      } else if (event.error === 'network') {
+        setError('Speech service unavailable.');
+      } else {
+        setError(`Dictation error: ${event.error}`);
+      }
+      setListening(false);
+      setInterimText('');
+      recognitionRef.current = null;
+    };
+
+    rec.onend = () => {
+      setListening(false);
+      setInterimText('');
+      recognitionRef.current = null;
+    };
+
+    recognitionRef.current = rec;
+    try {
+      rec.start();
+      setListening(true);
+    } catch {
+      recognitionRef.current = null;
+      setListening(false);
+      setError('Could not start microphone.');
+    }
+  }, [lang, stop]);
+
+  const toggle = useCallback(() => {
+    if (listening) {
+      stop();
+    } else {
+      start();
+    }
+  }, [listening, start, stop]);
+
+  useEffect(() => {
+    return () => {
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.abort();
+        } catch {
+          // ignore
+        }
+        recognitionRef.current = null;
+      }
+    };
+  }, []);
+
+  return {
+    supported,
+    listening,
+    interimText,
+    error,
+    start,
+    stop,
+    toggle,
+  };
+}
+```
+
+### `src/components/left-nav-rail.tsx`
+
+```tsx
+'use client';
+
+import { memo, useState } from 'react';
+import {
+  Calendar,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  FileText,
+  FolderGit2,
+  GitBranch,
+  GripVertical,
+  PanelLeftClose,
+  Pin,
+  Search,
+  SlidersHorizontal,
+  Wrench,
+  Zap,
+} from 'lucide-react';
+import {
+  PRIMARY_NAV_SECTIONS,
+  SECONDARY_NAV_SECTIONS,
+  type NavSection,
+} from '@/lib/items/constants';
+import { Kbd, Avatar } from '@/components/ui';
+import type { UserProfile } from '@/components/profile-dialog';
+
+interface LeftNavRailProps {
+  activeSection: NavSection;
+  counts: Record<NavSection, number>;
+  pinned: boolean;
+  hovered: boolean;
+  width: number;
+  dragging: boolean;
+  onSelectSection: (section: NavSection) => void;
+  onTogglePin: () => void;
+  onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
+  onDragStartPane?: () => void;
+  paletteKey?: string;
+  onOpenPalette?: () => void;
+  onOpenSettings?: () => void;
+  onExportBackup?: () => void;
+  profile?: UserProfile | null;
+  onOpenProfile?: () => void;
+  syncLabel?: string;
+  syncState?: 'local' | 'syncing' | 'synced' | 'error';
+  onOpenSync?: () => void;
+}
+
+function SectionIcon({ section }: { section: NavSection }) {
+  const cls = 'h-4 w-4 shrink-0 stroke-[1.5]';
+  switch (section) {
+    case 'quick':
+      return <Zap className={cls} />;
+    case 'notes':
+      return <FileText className={cls} />;
+    case 'git':
+      return <GitBranch className={cls} />;
+    case 'git-inspector':
+      return <FolderGit2 className={cls} />;
+    case 'agenda':
+      return <Calendar className={cls} />;
+  }
+}
+
+export const LeftNavRail = memo(function LeftNavRail({
+  activeSection,
+  counts,
+  pinned,
+  hovered,
+  width,
+  dragging,
+  onSelectSection,
+  onTogglePin,
+  onMouseEnter,
+  onMouseLeave,
+  onDragStartPane,
+  paletteKey = 'k',
+  onOpenPalette,
+  onOpenSettings,
+  onExportBackup,
+  profile,
+  onOpenProfile,
+  syncLabel = 'Local only',
+  syncState = 'local',
+  onOpenSync,
+}: LeftNavRailProps) {
+  const isFloating = !pinned;
+  const isVisible = pinned || hovered;
+  const [toolsOpen, setToolsOpen] = useState(
+    activeSection === 'git' || activeSection === 'git-inspector'
   );
 
   return (
-    <div className="flex h-dvh w-full flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
-      {mobileReturnUrl ? (
-        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[var(--bg-canvas)] px-6 text-center">
+    <aside
+      aria-label="Primary navigation"
+      aria-hidden={!isVisible}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+      style={{ width: isVisible ? `${width}px` : '0px' }}
+      className={`${
+        isFloating
+          ? 'fixed top-0 bottom-0 left-0 z-40 will-change-[transform,opacity]'
+          : 'relative shrink-0'
+      } hidden overflow-hidden bg-[var(--bg-surface)] md:flex md:flex-col ${
+        isVisible
+          ? 'border-r border-[var(--border-hairline)] opacity-100 translate-x-0'
+          : 'pointer-events-none border-r-0 opacity-0 -translate-x-4'
+      } ${
+        dragging
+          ? 'transition-none'
+          : 'transition-[width,transform,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+      }`}
+    >
+      <div
+        style={{ width: `${width}px` }}
+        className="flex min-h-0 flex-1 flex-col justify-between"
+      >
+        <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
+          <div
+            draggable={Boolean(onDragStartPane)}
+            onDragStart={() => onDragStartPane?.()}
+            title="Drag to rearrange sidebar position"
+            className="mb-3 flex cursor-grab items-center justify-between gap-2 px-1 active:cursor-grabbing"
+          >
+            <div className="flex items-center gap-2">
+              <GripVertical className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--ink-muted)] opacity-50" />
+              <img
+                src="/icon-192.png"
+                alt="Knowted logo"
+                className="h-5 w-5 shrink-0 rounded-md border border-[var(--border-hairline)] object-cover"
+              />
+              <span className="font-serif text-base font-medium tracking-tight text-[var(--ink-primary)]">
+                Knowted
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onTogglePin}
+              title={pinned ? 'Collapse sidebar (Cmd+B)' : 'Pin sidebar open'}
+              aria-label={pinned ? 'Collapse sidebar' : 'Pin sidebar open'}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-transparent text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]"
+            >
+              {pinned ? (
+                <PanelLeftClose className="h-3.5 w-3.5 stroke-[1.5]" />
+              ) : (
+                <Pin className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-sage)]" />
+              )}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            tabIndex={isVisible ? 0 : -1}
+            onClick={() => onOpenPalette?.()}
+            className="mb-3 flex h-8 w-full items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--text-muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)]"
+          >
+            <span className="flex items-center gap-2">
+              <Search className="h-3.5 w-3.5 stroke-[1.5]" />
+              <span>Search</span>
+            </span>
+            <Kbd shortcut={paletteKey} mod />
+          </button>
+
+          <nav aria-label="Primary sections" className="space-y-1">
+            {PRIMARY_NAV_SECTIONS.map((entry) => {
+              const isActive = activeSection === entry.section;
+              const count = counts[entry.section];
+
+              return (
+                <button
+                  key={entry.section}
+                  type="button"
+                  tabIndex={isVisible ? 0 : -1}
+                  onClick={() => onSelectSection(entry.section)}
+                  className={`flex min-h-[34px] w-full items-center justify-between rounded-md border px-2.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] ${
+                    isActive
+                      ? 'border-[var(--border-hairline)] border-l-2 border-l-[var(--accent)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]'
+                      : 'border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <span className={isActive ? 'text-[var(--accent)]' : ''}>
+                      <SectionIcon section={entry.section} />
+                    </span>
+                    <span>{entry.label}</span>
+                  </span>
+                  {count > 0 ? (
+                    <span
+                      className={`font-mono text-[11px] ${
+                        isActive
+                          ? 'text-[var(--ink-primary)]'
+                          : 'text-[var(--ink-muted)]'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="border-t border-[var(--border-hairline)] p-3">
+          <button
+            type="button"
+            tabIndex={isVisible ? 0 : -1}
+            onClick={() => setToolsOpen((prev) => !prev)}
+            aria-expanded={toolsOpen}
+            className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs font-medium text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]"
+          >
+            <span className="flex items-center gap-2">
+              <Wrench className="h-3.5 w-3.5 stroke-[1.5]" />
+              <span>Tools</span>
+            </span>
+            {toolsOpen ? (
+              <ChevronDown className="h-3.5 w-3.5 stroke-[1.5]" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5 stroke-[1.5]" />
+            )}
+          </button>
+
+          {toolsOpen ? (
+            <div className="mt-1 space-y-0.5 pl-1">
+              {SECONDARY_NAV_SECTIONS.map((entry) => {
+                const isActive = activeSection === entry.section;
+                return (
+                  <button
+                    key={entry.section}
+                    type="button"
+                    tabIndex={isVisible ? 0 : -1}
+                    onClick={() => onSelectSection(entry.section)}
+                    className={`flex min-h-[32px] w-full items-center justify-between rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                      isActive
+                        ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                        : 'border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <SectionIcon section={entry.section} />
+                      <span>{entry.label}</span>
+                    </span>
+                    {counts[entry.section] > 0 ? (
+                      <span className="font-mono text-[10px]">
+                        {counts[entry.section]}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+              {onExportBackup ? (
+                <button
+                  type="button"
+                  tabIndex={isVisible ? 0 : -1}
+                  onClick={onExportBackup}
+                  className="flex min-h-[32px] w-full items-center gap-2 rounded-md px-2.5 py-1 text-xs font-medium text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]"
+                >
+                  <Download className="h-3.5 w-3.5 stroke-[1.5]" />
+                  <span>Export backup</span>
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {onOpenSettings ? (
+            <button
+              type="button"
+              tabIndex={isVisible ? 0 : -1}
+              onClick={onOpenSettings}
+              className="mt-0.5 flex min-h-[32px] w-full items-center justify-between rounded-md px-2 py-1.5 text-xs font-medium text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]"
+            >
+              <span className="flex items-center gap-2">
+                <SlidersHorizontal className="h-3.5 w-3.5 stroke-[1.5]" />
+                <span>Settings</span>
+              </span>
+              <kbd className="font-mono text-[10px]">⌘,</kbd>
+            </button>
+          ) : null}
+
+          <button
+            type="button"
+            tabIndex={isVisible ? 0 : -1}
+            onClick={() => onOpenPalette?.()}
+            className="mt-1 flex w-full items-center justify-between rounded-[var(--radius-sm)] px-2 py-1 text-left font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--text)]"
+          >
+            <span>Keyboard shortcuts</span>
+            <Kbd shortcut={paletteKey} mod />
+          </button>
+
+          {profile && onOpenProfile ? (
+            <button
+              type="button"
+              tabIndex={isVisible ? 0 : -1}
+              onClick={onOpenProfile}
+              className="mt-2 flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-canvas)] p-2 text-left transition-colors hover:border-[var(--accent)]"
+            >
+              <Avatar
+                seed={profile.avatar_seed}
+                label={profile.display_name || profile.handle}
+                size={28}
+              />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[12px] font-medium text-[var(--text)]">
+                  {profile.display_name || profile.handle}
+                </p>
+                <div className="flex items-center gap-1.5 font-mono text-[10px] text-[var(--text-muted)]">
+                  <span className="truncate">@{profile.handle}</span>
+                  <span
+                    className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
+                      syncState === 'synced'
+                        ? 'bg-[var(--accent)]'
+                        : syncState === 'syncing'
+                          ? 'bg-[var(--warning)]'
+                          : syncState === 'error'
+                            ? 'bg-[var(--danger)]'
+                            : 'bg-[var(--ink-muted)]'
+                    }`}
+                  />
+                </div>
+              </div>
+            </button>
+          ) : onOpenSync ? (
+            <button
+              type="button"
+              tabIndex={isVisible ? 0 : -1}
+              onClick={onOpenSync}
+              className="mt-2 flex w-full items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-2 font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)]"
+            >
+              <span className="flex items-center gap-2">
+                <span
+                  className={`inline-block h-2 w-2 rounded-full ${
+                    syncState === 'synced'
+                      ? 'bg-[var(--accent)]'
+                      : syncState === 'syncing'
+                        ? 'bg-[var(--warning)]'
+                        : syncState === 'error'
+                          ? 'bg-[var(--danger)]'
+                          : 'bg-[var(--ink-muted)]'
+                  }`}
+                />
+                <span>{syncLabel}</span>
+              </span>
+              <span className="text-[10px] text-[var(--accent)]">Sync</span>
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </aside>
+  );
+});
+```
+
+### `src/components/note-editor.tsx`
+
+```tsx
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
+import {
+  ArrowLeft,
+  Bold,
+  Code2,
+  FileCode2,
+  Folder as FolderIcon,
+  History,
+  Italic,
+  Mic,
+  RotateCcw,
+  Save,
+  Sparkles,
+  Square,
+  Terminal,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type { AiTargetScope } from '@/components/copilot-panel';
+import { Button, Dialog, Toast } from '@/components/ui';
+import { UnifiedNoteEditor } from '@/components/unified-note-editor';
+import { extractCodeBlockAtCursor } from '@/lib/ai/line-diff';
+import { detectNoteLanguage } from '@/lib/analytics/workspace-stats';
+import { useDictation } from '@/lib/speech/use-dictation';
+
+const CopilotPanel = dynamic(
+  () => import('@/components/copilot-panel').then((m) => m.CopilotPanel),
+  { ssr: false }
+);
+import {
+  detectRawCodeLanguage,
+  type HtmlPreviewPayload,
+} from '@/components/code-block-renderer';
+import { CustomSelect } from '@/components/custom-select';
+import { NoteAttachmentsStrip } from '@/components/note-attachments';
+import type { TerminalOutputPayload } from '@/components/terminal-panel';
+import { apiUrl } from '@/lib/api/base-url';
+import {
+  deleteNoteAttachment,
+  savePastedImageLocally,
+} from '@/lib/attachments/image-sync';
+import type { CodeDiagnostic } from '@/lib/code/diagnostics';
+import {
+  listNoteSnapshots,
+  saveNoteSnapshot,
+  type NoteSnapshot,
+} from '@/lib/db/note-history';
+import { formatTimestamp } from '@/lib/items/constants';
+import { getFolderOptions } from '@/lib/items/folders';
+import { useAnimatedPresence } from '@/lib/ui/use-animated-presence';
+import type { Folder, Item } from '@/lib/types/item';
+
+const AUTOCOMPLETE_WORDS = [
+  '#include <iostream>',
+  '#include <vector>',
+  '#include <algorithm>',
+  'using namespace std;',
+  'int main()',
+  'std::vector',
+  'std::cout',
+  'std::cin',
+  'return 0;',
+  'def ',
+  'print(',
+  'import ',
+  'for ',
+  'while ',
+  'if ',
+  'else ',
+  'function ',
+  'const ',
+  'console.log(',
+];
+
+type EditorPaneMode = 'live' | 'raw';
+
+interface NoteEditorProps {
+  note: Item;
+  userId: string | null;
+  folders: Folder[];
+  stdinText: string;
+  onUpdate: (
+    id: string,
+    patch: Partial<Pick<Item, 'title' | 'body' | 'folder_id' | 'attachments'>>
+  ) => void;
+  onDelete: (note: Item) => void;
+  onBackMobile?: () => void;
+  onTerminalStart?: () => void;
+  onTerminalResult?: (res: TerminalOutputPayload) => void;
+  onToggleTerminal?: () => void;
+  onOpenHtmlPreview?: (preview: HtmlPreviewPayload) => void;
+  autoSave?: boolean;
+  showLineNumbers?: boolean;
+  wordWrap?: boolean;
+  tabSize?: 2 | 4;
+  enableAutocomplete?: boolean;
+}
+
+export function NoteEditor({
+  note,
+  userId,
+  folders,
+  stdinText,
+  onUpdate,
+  onDelete,
+  onBackMobile,
+  onTerminalStart,
+  onTerminalResult,
+  onToggleTerminal,
+  onOpenHtmlPreview,
+  autoSave = true,
+  showLineNumbers = true,
+  wordWrap = true,
+  tabSize = 2,
+  enableAutocomplete = true,
+}: NoteEditorProps) {
+  const [paneMode, setPaneMode] = useState<EditorPaneMode>('live');
+  const [codeLang, setCodeLang] = useState('cpp');
+  const [pastingImage, setPastingImage] = useState(false);
+  const [manualDraft, setManualDraft] = useState<{
+    baseBody: string;
+    value: string;
+  } | null>(null);
+  const [liveSelectedText, setLiveSelectedText] = useState('');
+  const [activeLine, setActiveLine] = useState(1);
+  const [breakpoints, setBreakpoints] = useState<Set<number>>(new Set());
+  const [diagnostics, setDiagnostics] = useState<CodeDiagnostic[]>([]);
+  const [acSuggestions, setAcSuggestions] = useState<string[]>([]);
+  const [acPrefixLen, setAcPrefixLen] = useState(0);
+  const [acIndex, setAcIndex] = useState(0);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [snapshots, setSnapshots] = useState<NoteSnapshot[]>(() =>
+    listNoteSnapshots(note.id)
+  );
+  const historyPresence = useAnimatedPresence(historyOpen, 260);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiWidth, setAiWidth] = useState(360);
+  const [aiScope, setAiScope] = useState<AiTargetScope>('whole-note');
+  const [selectionRange, setSelectionRange] = useState<{
+    start: number;
+    end: number;
+  }>({ start: 0, end: 0 });
+  const [aiUndoBody, setAiUndoBody] = useState<string | null>(null);
+  const [snippetOpen, setSnippetOpen] = useState(false);
+  const [snippetLang, setSnippetLang] = useState('cpp');
+  const [snippetCode, setSnippetCode] = useState('');
+  const splitContainerRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const gutterRef = useRef<HTMLDivElement>(null);
+  const squiggleRef = useRef<HTMLDivElement>(null);
+
+  const hasPendingManualEdit =
+    !autoSave &&
+    manualDraft !== null &&
+    manualDraft.baseBody === note.body &&
+    manualDraft.value !== note.body;
+  const displayedBody = hasPendingManualEdit ? manualDraft.value : note.body;
+  const isDirty = hasPendingManualEdit;
+
+  const editorText = displayedBody;
+  const displayedBodyRef = useRef(displayedBody);
+  useEffect(() => {
+    displayedBodyRef.current = displayedBody;
+  }, [displayedBody]);
+
+  const lineCount = useMemo(
+    () => Math.max(1, editorText.split('\n').length),
+    [editorText]
+  );
+
+  function commitBody(nextVisibleBody: string) {
+    if (autoSave) {
+      setManualDraft(null);
+      onUpdate(note.id, { body: nextVisibleBody });
+    } else {
+      setManualDraft({ baseBody: note.body, value: nextVisibleBody });
+    }
+  }
+
+  const noteDictation = useDictation({
+    onFinalText: (spoken) => {
+      const current = displayedBodyRef.current;
+      const next = current.trim() ? `${current.trimEnd()} ${spoken}` : spoken;
+      commitBody(next);
+    },
+  });
+
+  function saveManualDraft() {
+    if (hasPendingManualEdit && manualDraft) {
+      onUpdate(note.id, { body: manualDraft.value });
+      setSnapshots(saveNoteSnapshot(note.id, note.title, manualDraft.value));
+      setManualDraft(null);
+    }
+  }
+
+  useEffect(() => {
+    function handleOpenAskAi() {
+      setAiOpen(true);
+    }
+    window.addEventListener('knowted:open-ask-ai', handleOpenAskAi);
+    return () =>
+      window.removeEventListener('knowted:open-ask-ai', handleOpenAskAi);
+  }, []);
+
+  const hasSelection =
+    paneMode === 'live'
+      ? liveSelectedText.trim().length > 0
+      : selectionRange.end > selectionRange.start;
+  const codeBlockAtCursor = useMemo(
+    () => extractCodeBlockAtCursor(editorText, selectionRange.start),
+    [editorText, selectionRange.start]
+  );
+
+  const effectiveScope: AiTargetScope =
+    aiScope === 'selection' && hasSelection
+      ? 'selection'
+      : aiScope === 'code-block' && codeBlockAtCursor
+        ? 'code-block'
+        : hasSelection && aiScope === 'whole-note'
+          ? 'whole-note'
+          : aiScope === 'selection' && !hasSelection
+            ? codeBlockAtCursor
+              ? 'code-block'
+              : 'whole-note'
+            : aiScope === 'code-block' && !codeBlockAtCursor
+              ? 'whole-note'
+              : 'whole-note';
+
+  const aiTargetText = useMemo(() => {
+    if (effectiveScope === 'selection' && hasSelection) {
+      return paneMode === 'live'
+        ? liveSelectedText
+        : editorText.slice(selectionRange.start, selectionRange.end);
+    }
+    if (effectiveScope === 'code-block' && codeBlockAtCursor) {
+      return codeBlockAtCursor.text;
+    }
+    return editorText;
+  }, [
+    effectiveScope,
+    hasSelection,
+    paneMode,
+    liveSelectedText,
+    editorText,
+    selectionRange.start,
+    selectionRange.end,
+    codeBlockAtCursor,
+  ]);
+
+  const noteLangLabel = useMemo(() => {
+    if (effectiveScope === 'code-block' && codeBlockAtCursor) {
+      return codeBlockAtCursor.language;
+    }
+    return detectNoteLanguage(note).key;
+  }, [effectiveScope, codeBlockAtCursor, note]);
+
+  function openAskAiPanel() {
+    const ta = textareaRef.current;
+    const start = ta?.selectionStart ?? selectionRange.start;
+    const end = ta?.selectionEnd ?? selectionRange.end;
+    setSelectionRange({ start, end });
+    if (end > start) {
+      setAiScope('selection');
+    } else if (extractCodeBlockAtCursor(editorText, start)) {
+      setAiScope('code-block');
+    } else {
+      setAiScope('whole-note');
+    }
+    setAiOpen((prev) => !prev);
+  }
+
+  function handleApplyAiProposed(proposed: string) {
+    const prevStoredBody = displayedBody;
+    const prevVisible = editorText;
+    setSnapshots(saveNoteSnapshot(note.id, note.title, prevStoredBody));
+
+    let nextVisible = proposed;
+    if (effectiveScope === 'selection' && hasSelection) {
+      nextVisible =
+        prevVisible.slice(0, selectionRange.start) +
+        proposed +
+        prevVisible.slice(selectionRange.end);
+    } else if (effectiveScope === 'code-block' && codeBlockAtCursor) {
+      nextVisible =
+        prevVisible.slice(0, codeBlockAtCursor.start) +
+        proposed +
+        prevVisible.slice(codeBlockAtCursor.end);
+    }
+
+    const nextStored = nextVisible;
+    setManualDraft(null);
+    onUpdate(note.id, { body: nextStored });
+    setAiUndoBody(prevStoredBody);
+  }
+
+  function handleAiResizeDrag(e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = aiWidth;
+    function onMove(ev: PointerEvent) {
+      const next = Math.max(260, Math.min(520, startWidth + (startX - ev.clientX)));
+      setAiWidth(next);
+    }
+    function onUp() {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    }
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+
+  // Debounced syntax diagnostics for red squiggly underlines
+  useEffect(() => {
+    let lang = '';
+    let code = '';
+    let startLineOffset = 1;
+
+    const match = displayedBody.match(/^```([^\n]*)\r?\n([\s\S]*?)^```/m);
+    if (match && match[2]?.trim()) {
+      lang = (match[1] ?? '').trim();
+      code = match[2];
+      startLineOffset =
+        displayedBody.slice(0, match.index ?? 0).split('\n').length + 1;
+    } else {
+      const rawDetected = detectRawCodeLanguage(displayedBody, note.title);
+      if (rawDetected && displayedBody.trim()) {
+        lang = rawDetected;
+        code = displayedBody;
+        startLineOffset = 1;
+      }
+    }
+
+    if (!code.trim() || !lang) {
+      const clearTimer = window.setTimeout(() => setDiagnostics([]), 0);
+      return () => window.clearTimeout(clearTimer);
+    }
+
+    const timer = window.setTimeout(() => {
+      void fetch(apiUrl('/api/code/check'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ language: lang, code }),
+      })
+        .then((r) => r.json())
+        .then((data: { diagnostics?: CodeDiagnostic[] }) => {
+          const mapped = (data.diagnostics ?? []).map((d) => ({
+            ...d,
+            line: d.line ? d.line + startLineOffset - 1 : undefined,
+          }));
+          setDiagnostics(mapped);
+        })
+        .catch(() => {
+          // ignore background check errors
+        });
+    }, 700);
+
+    return () => window.clearTimeout(timer);
+  }, [displayedBody, note.title]);
+
+  const diagByLine = useMemo(() => {
+    const map = new Map<number, CodeDiagnostic>();
+    for (const d of diagnostics) {
+      if (d.line && !map.has(d.line)) {
+        map.set(d.line, d);
+      }
+    }
+    return map;
+  }, [diagnostics]);
+
+  function refreshAutocomplete(el: HTMLTextAreaElement, text: string) {
+    if (!enableAutocomplete) {
+      setAcSuggestions([]);
+      return;
+    }
+    const pos = el.selectionStart ?? 0;
+    const before = text.slice(0, pos);
+    const wordMatch = before.match(/([#a-zA-Z_][a-zA-Z0-9_:<>.]{1,})$/);
+    if (!wordMatch) {
+      setAcSuggestions([]);
+      return;
+    }
+    const prefix = wordMatch[1];
+    const lower = prefix.toLowerCase();
+    const docTokens = Array.from(
+      new Set(text.match(/\b[a-zA-Z_][a-zA-Z0-9_]{2,}\b/g) ?? [])
+    );
+    const pool = Array.from(new Set([...AUTOCOMPLETE_WORDS, ...docTokens]));
+    const matches = pool
+      .filter(
+        (cand) =>
+          cand.toLowerCase().startsWith(lower) &&
+          cand.toLowerCase() !== lower
+      )
+      .slice(0, 6);
+
+    setAcPrefixLen(prefix.length);
+    setAcIndex(0);
+    setAcSuggestions(matches);
+  }
+
+  function applyAutocomplete(suggestion: string) {
+    const el = textareaRef.current;
+    if (!el) return;
+    const pos = el.selectionStart ?? 0;
+    const start = Math.max(0, pos - acPrefixLen);
+    const nextVisible =
+      editorText.slice(0, start) + suggestion + editorText.slice(pos);
+    commitBody(nextVisible);
+    setAcSuggestions([]);
+    const nextPos = start + suggestion.length;
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(nextPos, nextPos);
+      updateCursorLine(el);
+    });
+  }
+
+  function updateCursorLine(el: HTMLTextAreaElement) {
+    const pos = el.selectionStart ?? 0;
+    const lineNum = el.value.slice(0, pos).split('\n').length;
+    setActiveLine(lineNum);
+  }
+
+  const folderOptions = useMemo(
+    () => getFolderOptions(folders, 'notes'),
+    [folders]
+  );
+
+  async function handlePaste(e: React.ClipboardEvent<HTMLElement>) {
+    const clipItems = Array.from(e.clipboardData?.items ?? []);
+    const imageItem = clipItems.find((ci) => ci.type.startsWith('image/'));
+    if (!imageItem) return;
+
+    const file = imageItem.getAsFile();
+    if (!file) return;
+
+    e.preventDefault();
+    setPastingImage(true);
+    try {
+      const attachment = await savePastedImageLocally(note.id, file, userId);
+      const nextAttachments = [...(note.attachments ?? []), attachment];
+      onUpdate(note.id, { attachments: nextAttachments });
+    } finally {
+      setPastingImage(false);
+    }
+  }
+
+  async function handleRemoveAttachment(attachmentId: string) {
+    const remaining = await deleteNoteAttachment(note, attachmentId);
+    onUpdate(note.id, { attachments: remaining });
+  }
+
+  function openCodeSnippetModal() {
+    const el = textareaRef.current;
+    const selected = el
+      ? editorText.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0)
+      : '';
+    setSnippetLang(codeLang);
+    setSnippetCode(selected);
+    setSnippetOpen(true);
+  }
+
+  function handleInsertSnippet(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanCode = snippetCode.replace(/\r?\n$/, '');
+    if (!cleanCode.trim()) return;
+    const fenced = `\`\`\`${snippetLang}\n${cleanCode}\n\`\`\``;
+
+    if (!displayedBody.trim()) {
+      onUpdate(note.id, { body: fenced });
+      setManualDraft(null);
+      setSnippetOpen(false);
+      return;
+    }
+
+    const nextBody = `${displayedBody.trimEnd()}\n\n${fenced}`;
+    onUpdate(note.id, { body: nextBody });
+    setManualDraft(null);
+    setSnippetOpen(false);
+  }
+
+  return (
+    <div
+      onPaste={(e) => void handlePaste(e)}
+      className="flex h-full min-h-0 flex-col bg-[var(--bg-canvas)]"
+    >
+      {/* Toolbar Ribbon */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/60 px-3.5 py-2">
+        <div className="flex min-w-0 items-center gap-2">
+          {onBackMobile ? (
+            <button
+              type="button"
+              onClick={onBackMobile}
+              aria-label="Back to notes list"
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-mono text-xs text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-canvas)] md:hidden"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 stroke-[1.5]" />
+              <span>Notes</span>
+            </button>
+          ) : null}
+
+          <div
+            className={`${
+              onBackMobile ? 'hidden md:flex' : 'flex'
+            } items-center gap-1.5 rounded-md bg-[var(--bg-canvas)]/75 px-2.5 py-1 transition-colors hover:bg-[var(--bg-canvas)]`}
+          >
+            <FolderIcon className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--accent-peach)]" />
+            <CustomSelect
+              ariaLabel="Note folder"
+              value={note.folder_id ?? ''}
+              onChange={(val) =>
+                onUpdate(note.id, {
+                  folder_id: val ? val : null,
+                })
+              }
+              options={[
+                { value: '', label: 'Root Directory' },
+                ...folderOptions.map((opt) => ({
+                  value: opt.id,
+                  label: opt.path,
+                })),
+              ]}
+              className="max-w-[180px]"
+              menuMinWidth={200}
+            />
+          </div>
+
+          <span className="hidden font-mono text-[10px] text-[var(--ink-muted)] sm:inline">
+            {pastingImage
+              ? 'Compressing image...'
+              : formatTimestamp(note.updated_at)}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="flex items-center rounded-md bg-[var(--bg-canvas)]/75 px-1 py-0.5 transition-colors hover:bg-[var(--bg-canvas)]">
+            <CustomSelect
+              ariaLabel="Code block language"
+              value={codeLang}
+              onChange={(nextLang) => setCodeLang(nextLang)}
+              options={[
+                { value: 'cpp', label: 'C++' },
+                { value: 'c', label: 'C' },
+                { value: 'python', label: 'Python' },
+                { value: 'html', label: 'HTML' },
+                { value: 'css', label: 'CSS' },
+                { value: 'js', label: 'JS' },
+              ]}
+              className="h-7 pl-2 pr-1 text-[var(--ink-muted)]"
+              menuMinWidth={110}
+            />
+            <button
+              type="button"
+              onClick={openCodeSnippetModal}
+              title="Open window to paste or add a code snippet"
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:text-[var(--accent-sage)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] sm:px-2.5"
+            >
+              <Code2 className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-peach)]" />
+              <span className="hidden sm:inline">Add Code</span>
+            </button>
+          </div>
+
+          {onToggleTerminal ? (
+            <button
+              type="button"
+              onClick={onToggleTerminal}
+              title="Toggle Terminal"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--bg-canvas)]/75 px-3 font-mono text-[11px] text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]"
+            >
+              <Terminal className="h-3.5 w-3.5 stroke-[1.5]" />
+              <span className="hidden sm:inline">Terminal</span>
+            </button>
+          ) : null}
+
+          <div className="hidden items-center gap-0.5 rounded-md border border-[var(--border-hairline)]/60 bg-[var(--bg-canvas)]/80 p-0.5 sm:flex">
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                if (paneMode === 'live') {
+                  document.execCommand('bold');
+                }
+              }}
+              title="Bold (Cmd+B)"
+              aria-label="Bold"
+              className="inline-flex h-7 w-7 items-center justify-center rounded text-[var(--ink-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+            >
+              <Bold className="h-3.5 w-3.5 stroke-[2]" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                if (paneMode === 'live') {
+                  document.execCommand('italic');
+                }
+              }}
+              title="Italic (Cmd+I)"
+              aria-label="Italic"
+              className="inline-flex h-7 w-7 items-center justify-center rounded text-[var(--ink-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+            >
+              <Italic className="h-3.5 w-3.5 stroke-[2]" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={noteDictation.toggle}
+            aria-label={
+              noteDictation.listening
+                ? 'Stop voice dictation'
+                : 'Start voice dictation'
+            }
+            aria-pressed={noteDictation.listening}
+            title={noteDictation.listening ? 'Stop dictation' : 'Dictate note'}
+            className={`inline-flex h-8 items-center gap-1 rounded-md border px-2.5 font-mono text-[11px] transition-colors ${
+              noteDictation.listening
+                ? 'border-[var(--accent-terracotta)] bg-[var(--accent-terracotta)]/15 text-[var(--accent-terracotta)]'
+                : 'border-transparent bg-[var(--bg-canvas)]/75 text-[var(--ink-muted)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]'
+            }`}
+          >
+            {noteDictation.listening ? (
+              <Square className="h-3 w-3 fill-current stroke-[1.5]" />
+            ) : (
+              <Mic className="h-3.5 w-3.5 stroke-[1.5]" />
+            )}
+            <span className="hidden sm:inline">
+              {noteDictation.listening ? 'Stop' : 'Dictate'}
+            </span>
+          </button>
+
+          <div className="flex items-center rounded-md border border-[var(--border-hairline)]/60 bg-[var(--bg-canvas)]/80 p-0.5">
+            {(
+              [
+                { mode: 'live' as EditorPaneMode, label: 'Live', icon: Sparkles },
+                { mode: 'raw' as EditorPaneMode, label: 'Raw', icon: FileCode2 },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = paneMode === tab.mode;
+              return (
+                <button
+                  key={tab.mode}
+                  type="button"
+                  onClick={() => setPaneMode(tab.mode)}
+                  className={`inline-flex h-7 items-center gap-1 rounded-md px-2 font-mono text-[11px] transition-all duration-200 ${
+                    active
+                      ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  <Icon className="h-3 w-3 stroke-[1.5]" />
+                  <span className="hidden sm:inline">{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {!autoSave ? (
+            <button
+              type="button"
+              onClick={saveManualDraft}
+              disabled={!isDirty}
+              title="Save note (Cmd+S)"
+              className={`inline-flex h-8 items-center gap-1 rounded-md border px-3 font-mono text-[11px] transition-colors ${
+                isDirty
+                  ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
+                  : 'border-transparent text-[var(--ink-muted)] opacity-60'
+              }`}
+            >
+              <Save className="h-3.5 w-3.5 stroke-[1.5]" />
+              <span>{isDirty ? 'Save' : 'Saved'}</span>
+            </button>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={openAskAiPanel}
+            title="Ask AI about this note"
+            aria-label="Ask AI"
+            aria-expanded={aiOpen}
+            className={`inline-flex h-8 items-center gap-1 rounded-[var(--radius-sm)] px-2.5 font-mono text-[11px] transition-colors ${
+              aiOpen
+                ? 'bg-[var(--accent-strong)] text-[var(--on-accent)]'
+                : 'bg-[var(--bg-canvas)]/75 text-[var(--text-muted)] hover:bg-[var(--bg-canvas)] hover:text-[var(--text)]'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5 stroke-[1.5]" />
+            <span className="hidden sm:inline">Ask AI</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const updated = saveNoteSnapshot(note.id, note.title, displayedBody);
+              setSnapshots(updated);
+              setHistoryOpen((prev) => !prev);
+            }}
+            title="Note Version History"
+            aria-label="Note Version History"
+            className={`inline-flex h-8 items-center gap-1 rounded-md px-2.5 font-mono text-[11px] transition-colors ${
+              historyOpen
+                ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                : 'bg-[var(--bg-canvas)]/75 text-[var(--ink-muted)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]'
+            }`}
+          >
+            <History className="h-3.5 w-3.5 stroke-[1.5]" />
+            <span className="hidden sm:inline">History</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onDelete(note)}
+            aria-label="Delete note"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--accent-terracotta)]"
+          >
+            <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
+          </button>
+        </div>
+      </div>
+
+      {/* Note Title */}
+      <div className="border-b border-[var(--border-hairline)] px-4 py-3">
+        <input
+          type="text"
+          value={note.title}
+          onChange={(e) => onUpdate(note.id, { title: e.target.value })}
+          placeholder="Untitled note..."
+          aria-label="Note title"
+          className="w-full bg-transparent font-serif text-2xl font-medium tracking-tight text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+        />
+      </div>
+
+      {/* Cmd+V Offline-Cached Image Attachments */}
+      <NoteAttachmentsStrip
+        attachments={note.attachments ?? []}
+        onRemove={(id) => void handleRemoveAttachment(id)}
+      />
+
+      {noteDictation.listening || noteDictation.error ? (
+        <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/50 px-4 py-1.5 font-mono text-[11px]">
+          <span
+            className={
+              noteDictation.error
+                ? 'text-[var(--accent-terracotta)]'
+                : 'text-[var(--accent-sage)]'
+            }
+          >
+            {noteDictation.error
+              ? noteDictation.error
+              : noteDictation.interimText
+                ? `Listening: "${noteDictation.interimText}"`
+                : 'Listening… speak to insert into note'}
+          </span>
+        </div>
+      ) : null}
+
+      {/* Unified Live Editor / Raw Mode Body */}
+      <div ref={splitContainerRef} className="relative flex min-h-0 flex-1">
+        {paneMode === 'live' ? (
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <UnifiedNoteEditor
+              body={displayedBody}
+              onChangeBody={commitBody}
+              showLineNumbers={showLineNumbers}
+              breakpoints={breakpoints}
+              onToggleBreakpoint={(globalLine) => {
+                setBreakpoints((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(globalLine)) next.delete(globalLine);
+                  else next.add(globalLine);
+                  return next;
+                });
+              }}
+              stdinText={stdinText}
+              onTerminalResult={(res) => {
+                onTerminalStart?.();
+                onTerminalResult?.(res);
+              }}
+              onOpenHtmlPreview={onOpenHtmlPreview}
+              onSelectionChange={setLiveSelectedText}
+            />
+          </div>
+        ) : (
+          <div className="relative flex min-h-0 flex-1 flex-row">
+            {showLineNumbers ? (
+              <div
+                ref={gutterRef}
+                className="w-12 shrink-0 select-none overflow-hidden border-r border-[var(--border-hairline)] bg-[var(--bg-surface)]/50 py-4 pr-1.5 text-right font-mono text-[13px] leading-relaxed text-[var(--ink-muted)]"
+              >
+                {Array.from({ length: lineCount }, (_, idx) => {
+                  const num = idx + 1;
+                  const isCurrent = num === activeLine;
+                  const hasBp = breakpoints.has(num);
+                  const diag = diagByLine.get(num);
+                  return (
+                    <button
+                      key={num}
+                      type="button"
+                      onClick={() => {
+                        setBreakpoints((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(num)) next.delete(num);
+                          else next.add(num);
+                          return next;
+                        });
+                      }}
+                      title={
+                        diag?.message ??
+                        (hasBp
+                          ? `Remove breakpoint on line ${num}`
+                          : `Add breakpoint on line ${num}`)
+                      }
+                      className={`flex w-full items-center justify-end gap-1 ${
+                        diag
+                          ? 'font-medium text-[var(--accent-terracotta)] underline decoration-wavy'
+                          : isCurrent
+                            ? 'font-medium text-[var(--accent-sage)]'
+                            : 'opacity-70 hover:opacity-100'
+                      }`}
+                    >
+                      {hasBp ? (
+                        <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-[var(--accent-terracotta)]" />
+                      ) : null}
+                      <span>{num}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+
+            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+              {/* Scroll-synced transparent backdrop for red squiggly error lines */}
+              <div
+                ref={squiggleRef}
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-0 overflow-hidden p-4 font-mono text-[13px] leading-relaxed text-transparent ${
+                  wordWrap ? 'whitespace-pre-wrap' : 'whitespace-pre'
+                }`}
+              >
+                {editorText.split('\n').map((lineText, idx) => {
+                  const diag = diagByLine.get(idx + 1);
+                  return (
+                    <div
+                      key={idx}
+                      className={
+                        diag
+                          ? 'underline decoration-[#C1633C] decoration-wavy decoration-1 underline-offset-2'
+                          : ''
+                      }
+                    >
+                      {lineText || ' '}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <textarea
+                ref={textareaRef}
+                value={editorText}
+                wrap={wordWrap ? 'soft' : 'off'}
+                onScroll={(e) => {
+                  if (gutterRef.current) {
+                    gutterRef.current.scrollTop = e.currentTarget.scrollTop;
+                  }
+                  if (squiggleRef.current) {
+                    squiggleRef.current.scrollTop = e.currentTarget.scrollTop;
+                    squiggleRef.current.scrollLeft = e.currentTarget.scrollLeft;
+                  }
+                }}
+                onClick={(e) => {
+                  updateCursorLine(e.currentTarget);
+                  setAcSuggestions([]);
+                }}
+                onKeyUp={(e) => updateCursorLine(e.currentTarget)}
+                onSelect={(e) => {
+                  updateCursorLine(e.currentTarget);
+                  setSelectionRange({
+                    start: e.currentTarget.selectionStart,
+                    end: e.currentTarget.selectionEnd,
+                  });
+                }}
+                onChange={(e) => {
+                  commitBody(e.target.value);
+                  updateCursorLine(e.currentTarget);
+                  refreshAutocomplete(e.currentTarget, e.target.value);
+                }}
+                onKeyDown={(e) => {
+                  if (acSuggestions.length > 0) {
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      setAcIndex((prev) => (prev + 1) % acSuggestions.length);
+                      return;
+                    }
+                    if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      setAcIndex(
+                        (prev) =>
+                          (prev - 1 + acSuggestions.length) %
+                          acSuggestions.length
+                      );
+                      return;
+                    }
+                    if (e.key === 'Enter' || e.key === 'Tab') {
+                      e.preventDefault();
+                      applyAutocomplete(
+                        acSuggestions[acIndex] ?? acSuggestions[0]
+                      );
+                      return;
+                    }
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setAcSuggestions([]);
+                      return;
+                    }
+                  }
+                  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === ' ') {
+                    e.preventDefault();
+                    refreshAutocomplete(e.currentTarget, editorText);
+                    return;
+                  }
+                  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+                    e.preventDefault();
+                    saveManualDraft();
+                    return;
+                  }
+                  if (e.key === 'Tab') {
+                    e.preventDefault();
+                    const el = e.currentTarget;
+                    const start = el.selectionStart;
+                    const end = el.selectionEnd;
+                    const indent = ' '.repeat(tabSize);
+                    const nextVisible =
+                      editorText.slice(0, start) +
+                      indent +
+                      editorText.slice(end);
+                    commitBody(nextVisible);
+                    requestAnimationFrame(() => {
+                      el.setSelectionRange(start + tabSize, start + tabSize);
+                      updateCursorLine(el);
+                    });
+                  }
+                }}
+                placeholder="Write notes in plain text or Markdown. Use Code for runnable snippets, or Cmd+V to paste screenshots..."
+                aria-label="Note body"
+                className={`relative z-10 min-h-0 min-w-0 flex-1 resize-none bg-transparent p-4 font-mono text-[13px] leading-relaxed text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none ${
+                  wordWrap ? 'whitespace-pre-wrap' : 'whitespace-pre overflow-x-auto'
+                }`}
+              />
+
+              {/* Toggleable Autocomplete Popup */}
+              {acSuggestions.length > 0 ? (
+                <div className="pos-pop-in absolute bottom-8 left-3 z-30 w-64 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-1 font-mono text-[11px]">
+                  {acSuggestions.map((s, idx) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        applyAutocomplete(s);
+                      }}
+                      className={`block w-full truncate rounded-lg px-2.5 py-1 text-left transition-colors ${
+                        idx === acIndex
+                          ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                          : 'text-[var(--ink-primary)] hover:bg-[var(--bg-surface)]'
+                      }`}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+
+              {/* Inline Diagnostic & Status Strip */}
+              {diagnostics.length > 0 ? (
+                <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/70 px-3 py-1 font-mono text-[10px]">
+                  <span className="truncate text-[var(--accent-terracotta)]">
+                    {(diagByLine.get(activeLine) ?? diagnostics[0]).line
+                      ? `L${(diagByLine.get(activeLine) ?? diagnostics[0]).line}: `
+                      : ''}
+                    {(diagByLine.get(activeLine) ?? diagnostics[0]).message}
+                  </span>
+                  <span className="shrink-0 text-[var(--ink-muted)]">
+                    {diagnostics.length} issue{diagnostics.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        )}
+
+        {/* Animated Note Version History Drawer */}
+        {historyPresence.mounted ? (
+          <div
+            className={`absolute top-2 right-2 z-30 w-72 overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] ${
+              historyPresence.closing ? 'pos-pop-out' : 'pos-pop-in'
+            }`}
+          >
+            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-[11px]">
+              <span className="text-[var(--ink-primary)]">Version History</span>
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(false)}
+                aria-label="Close history"
+                className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              >
+                <X className="h-3.5 w-3.5 stroke-[1.5]" />
+              </button>
+            </div>
+            <div className="max-h-64 divide-y divide-[var(--border-hairline)] overflow-y-auto p-1.5 font-mono text-[11px]">
+              {snapshots.length === 0 ? (
+                <p className="p-2 text-[var(--ink-muted)]">No snapshots yet.</p>
+              ) : (
+                snapshots.map((snap) => (
+                  <div
+                    key={snap.id}
+                    className="flex items-center justify-between gap-2 rounded-lg p-2 hover:bg-[var(--bg-surface)]"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-[var(--ink-primary)]">
+                        {snap.title || 'Untitled'}
+                      </p>
+                      <p className="text-[10px] text-[var(--ink-muted)]">
+                        {formatTimestamp(snap.savedAt)} · {snap.body.split('\n').length}L
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdate(note.id, {
+                          title: snap.title,
+                          body: snap.body,
+                        });
+                        setManualDraft(null);
+                        setHistoryOpen(false);
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--accent-sage)] px-2 py-0.5 text-[10px] text-[var(--accent-sage)] hover:bg-[var(--accent-sage)] hover:text-[var(--on-accent)]"
+                    >
+                      <RotateCcw className="h-2.5 w-2.5 stroke-[1.5]" />
+                      <span>Restore</span>
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        ) : null}
+
+        {aiOpen ? (
+          <>
+            <div
+              role="separator"
+              aria-label="Resize Ask AI panel"
+              onPointerDown={handleAiResizeDrag}
+              className="hidden w-[6px] -mx-[3px] shrink-0 cursor-col-resize items-stretch justify-center md:flex"
+            >
+              <span className="w-[2px] bg-transparent transition-colors hover:bg-[var(--accent)]" />
+            </div>
+            <div
+              style={{ ['--ai-panel-w' as string]: `${aiWidth}px` }}
+              className="fixed inset-x-0 bottom-0 top-14 z-50 flex flex-col overflow-hidden rounded-t-[var(--radius-lg)] border-t border-[var(--border)] bg-[var(--bg-surface)] pb-[env(safe-area-inset-bottom)] md:static md:inset-auto md:z-auto md:w-[var(--ai-panel-w)] md:shrink-0 md:rounded-none md:border-t-0 md:pb-0"
+            >
+              <CopilotPanel
+                noteId={note.id}
+                noteTitle={note.title}
+                languageLabel={noteLangLabel}
+                targetScope={effectiveScope}
+                hasSelection={hasSelection}
+                hasCodeBlock={Boolean(codeBlockAtCursor)}
+                targetText={aiTargetText}
+                onChangeScope={setAiScope}
+                onApplyProposed={handleApplyAiProposed}
+                onClose={() => {
+                  setAiOpen(false);
+                  textareaRef.current?.focus();
+                }}
+              />
+            </div>
+          </>
+        ) : null}
+      </div>
+
+      <Dialog
+        open={snippetOpen}
+        onClose={() => setSnippetOpen(false)}
+        title="Add Code Snippet"
+        className="max-w-xl"
+      >
+        <form onSubmit={handleInsertSnippet} className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[12px] text-[var(--text-muted)]">
+              Paste or write raw code — no markdown wrapper needed
+            </span>
+            <select
+              value={snippetLang}
+              onChange={(e) => setSnippetLang(e.target.value)}
+              aria-label="Snippet language"
+              className="h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 font-mono text-[12px] text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+            >
+              <option value="cpp">C++</option>
+              <option value="c">C</option>
+              <option value="python">Python</option>
+              <option value="html">HTML</option>
+              <option value="css">CSS</option>
+              <option value="js">JavaScript</option>
+            </select>
+          </div>
+          <textarea
+            rows={10}
+            autoFocus
+            value={snippetCode}
+            onChange={(e) => setSnippetCode(e.target.value)}
+            placeholder="Paste or type your code here..."
+            aria-label="Code snippet"
+            className="w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-3 font-mono text-[13px] leading-relaxed text-[var(--text)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+          />
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="ghost"
+              size="md"
+              onClick={() => setSnippetOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="md"
+              disabled={!snippetCode.trim()}
+            >
+              Add to Note
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      <Toast
+        open={aiUndoBody !== null}
+        message="Applied to note"
+        actionLabel="Undo"
+        onAction={() => {
+          if (aiUndoBody !== null) {
+            onUpdate(note.id, { body: aiUndoBody });
+            setAiUndoBody(null);
+          }
+        }}
+        onDismiss={() => setAiUndoBody(null)}
+      />
+    </div>
+  );
+}
+```
+
+### `src/components/copilot-panel.tsx`
+
+```tsx
+'use client';
+
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { Copy, Loader2, Send, Sparkles, X } from 'lucide-react';
+import { Button, IconButton, Tabs } from '@/components/ui';
+import { apiUrl } from '@/lib/api/base-url';
+import { computeLineDiff } from '@/lib/ai/line-diff';
+
+export type AiTargetScope = 'selection' | 'code-block' | 'whole-note';
+
+interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  proposedBody?: string;
+  errorType?: 'auth' | 'busy' | 'quota' | 'generic';
+  retryPrompt?: string;
+}
+
+interface CopilotPanelProps {
+  noteId: string;
+  noteTitle: string;
+  languageLabel: string;
+  targetScope: AiTargetScope;
+  hasSelection: boolean;
+  hasCodeBlock: boolean;
+  targetText: string;
+  onChangeScope: (scope: AiTargetScope) => void;
+  onApplyProposed: (proposedBody: string) => void;
+  onClose: () => void;
+}
+
+export const CopilotPanel = memo(function CopilotPanel({
+  noteId,
+  noteTitle,
+  languageLabel,
+  targetScope,
+  hasSelection,
+  hasCodeBlock,
+  targetText,
+  onChangeScope,
+  onApplyProposed,
+  onClose,
+}: CopilotPanelProps) {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [pendingProposed, setPendingProposed] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const lineCount = useMemo(
+    () => (targetText ? targetText.split(/\r?\n/).length : 0),
+    [targetText]
+  );
+
+  const diffResult = useMemo(() => {
+    if (pendingProposed === null) return null;
+    return computeLineDiff(targetText, pendingProposed);
+  }, [pendingProposed, targetText]);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [messages, loading, pendingProposed]);
+
+  async function sendPrompt(promptText: string) {
+    const trimmed = promptText.trim();
+    if (!trimmed || loading) return;
+
+    const userMsg: ChatMessage = {
+      id: `u-${Date.now()}`,
+      role: 'user',
+      text: trimmed,
+    };
+
+    const nextMessages = [...messages, userMsg];
+    setMessages(nextMessages);
+    setInput('');
+    setPendingProposed(null);
+    setLoading(true);
+
+    try {
+      const res = await fetch(apiUrl('/api/ai/copilot'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: trimmed,
+          history: messages.slice(-6).map((m) => ({
+            role: m.role,
+            text: m.text,
+          })),
+          targetScope,
+          activeNote: {
+            id: noteId,
+            title: noteTitle || 'Untitled',
+            body: targetText,
+            language: languageLabel,
+          },
+        }),
+      });
+
+      const data = (await res.json().catch(() => ({}))) as {
+        reply?: string;
+        proposedBody?: string;
+        error?: string;
+      };
+
+      if (!res.ok) {
+        const errorType: ChatMessage['errorType'] =
+          res.status === 401
+            ? 'auth'
+            : res.status === 429 &&
+                (data.error ?? '').toLowerCase().includes('quota')
+              ? 'quota'
+              : res.status === 429
+                ? 'busy'
+                : 'generic';
+
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `err-${Date.now()}`,
+            role: 'assistant',
+            text: data.error || 'AI request failed.',
+            errorType,
+            retryPrompt: trimmed,
+          },
+        ]);
+        return;
+      }
+
+      const replyText = data.reply?.trim() || 'Done.';
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          text: replyText,
+          proposedBody: data.proposedBody,
+        },
+      ]);
+
+      if (data.proposedBody) {
+        setPendingProposed(data.proposedBody);
+      }
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `err-${Date.now()}`,
+          role: 'assistant',
+          text: 'Network error reaching AI.',
+          errorType: 'busy',
+          retryPrompt: trimmed,
+        },
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const scopeLabel =
+    targetScope === 'selection'
+      ? 'selection'
+      : targetScope === 'code-block'
+        ? 'code block'
+        : 'whole note';
+
+  return (
+    <aside
+      aria-label="Ask AI panel"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        }
+      }}
+      className="flex h-full min-h-0 flex-col border-l border-[var(--border)] bg-[var(--bg-surface)]"
+    >
+      {/* One-line header + scope selector */}
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
+        <div className="flex items-center gap-1.5 font-mono text-[12px] text-[var(--text)]">
+          <Sparkles className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent)]" />
+          <span>Ask AI</span>
+        </div>
+        <IconButton
+          aria-label="Close Ask AI panel"
+          title="Close (Esc)"
+          onClick={onClose}
+        >
+          <X className="h-3.5 w-3.5 stroke-[1.5]" />
+        </IconButton>
+      </div>
+
+      {/* Scope segmented control + 1-line context disclosure */}
+      <div className="space-y-1.5 border-b border-[var(--border)] px-3 py-2">
+        <Tabs
+          aria-label="AI target scope"
+          value={targetScope}
+          onChange={(next) => {
+            if (next === 'selection' && !hasSelection) return;
+            if (next === 'code-block' && !hasCodeBlock) return;
+            onChangeScope(next);
+          }}
+          options={[
+            { id: 'selection', label: hasSelection ? 'Selection' : 'Selection (none)' },
+            { id: 'code-block', label: hasCodeBlock ? 'Code block' : 'Block (none)' },
+            { id: 'whole-note', label: 'Whole note' },
+          ]}
+          className="w-full"
+        />
+        <p className="font-mono text-[11px] leading-relaxed text-[var(--text-muted)]">
+          Sending: {scopeLabel}, {lineCount} lines · {languageLabel}. Your note text is sent to Google Gemini.
+        </p>
+      </div>
+
+      {/* 3 Quick Action Buttons */}
+      <div className="flex flex-wrap gap-1.5 border-b border-[var(--border)] px-3 py-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={loading}
+          onClick={() => void sendPrompt('Explain this clearly and concisely.')}
+        >
+          Explain
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={loading}
+          onClick={() =>
+            void sendPrompt('Fix any bugs or errors and return the corrected code.')
+          }
+        >
+          Fix errors
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={loading}
+          onClick={() =>
+            void sendPrompt('Add concise, helpful comments to this code.')
+          }
+        >
+          Add comments
+        </Button>
+      </div>
+
+      {/* Message List (Polite Live Region) */}
+      <div
+        ref={scrollRef}
+        aria-live="polite"
+        className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3"
+      >
+        {messages.length === 0 ? (
+          <p className="py-6 text-center text-[13px] text-[var(--text-muted)]">
+            Ask a question or pick an action above. Edits always show a diff before applying.
+          </p>
+        ) : (
+          messages.map((msg) => (
+            <div
+              key={msg.id}
+              className={`rounded-[var(--radius-sm)] border p-2.5 text-[13px] leading-relaxed ${
+                msg.role === 'user'
+                  ? 'ml-4 border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text)]'
+                  : msg.errorType
+                    ? 'mr-2 border-[var(--danger)]/50 bg-[var(--bg-canvas)] text-[var(--danger)]'
+                    : 'mr-2 border-[var(--border)] bg-[var(--bg-raised)] text-[var(--text)]'
+              }`}
+            >
+              <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+              {msg.errorType === 'auth' ? (
+                <div className="mt-2">
+                  <Link
+                    href="/login"
+                    className="inline-flex min-h-[28px] items-center rounded-[var(--radius-sm)] border border-[var(--accent)] px-2.5 font-mono text-[11px] text-[var(--accent)] hover:bg-[var(--bg-surface)]"
+                  >
+                    Sign in
+                  </Link>
+                </div>
+              ) : null}
+              {msg.errorType === 'busy' && msg.retryPrompt ? (
+                <div className="mt-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void sendPrompt(msg.retryPrompt!)}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          ))
+        )}
+
+        {loading ? (
+          <div className="flex items-center gap-2 font-mono text-[12px] text-[var(--text-muted)]">
+            <Loader2 className="h-3.5 w-3.5 animate-spin stroke-[1.5]" />
+            <span>Thinking...</span>
+          </div>
+        ) : null}
+
+        {/* Safe Diff Preview */}
+        {pendingProposed !== null && diffResult ? (
+          <div className="rounded-[var(--radius-md)] border border-[var(--accent)]/60 bg-[var(--bg-canvas)] p-2.5">
+            <div className="mb-2 flex items-center justify-between gap-2 font-mono text-[11px]">
+              <span className="text-[var(--text)]">
+                Proposed changes (+{diffResult.addedCount} / -
+                {diffResult.removedCount})
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setPendingProposed(null)}
+                >
+                  Discard
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    onApplyProposed(pendingProposed);
+                    setPendingProposed(null);
+                  }}
+                >
+                  Apply
+                </Button>
+              </div>
+            </div>
+
+            {diffResult.tooLarge ? (
+              <div className="space-y-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] p-2.5 text-[12px] text-[var(--text-muted)]">
+                <p>Large change: apply the full body or copy the text.</p>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    void navigator.clipboard.writeText(pendingProposed)
+                  }
+                >
+                  <Copy className="h-3 w-3 stroke-[1.5]" />
+                  <span>Copy proposed text</span>
+                </Button>
+              </div>
+            ) : (
+              <div className="max-h-56 overflow-y-auto rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] font-mono text-[11px]">
+                {diffResult.lines.map((line, idx) => (
+                  <div
+                    key={idx}
+                    className={`flex gap-2 px-2 py-0.5 ${
+                      line.type === 'add'
+                        ? 'bg-[var(--success)]/10 text-[var(--success)]'
+                        : line.type === 'remove'
+                          ? 'bg-[var(--danger)]/10 text-[var(--danger)]'
+                          : 'text-[var(--text-muted)]'
+                    }`}
+                  >
+                    <span className="sr-only">
+                      {line.type === 'add'
+                        ? 'Added'
+                        : line.type === 'remove'
+                          ? 'Removed'
+                          : 'Context'}
+                    </span>
+                    <span aria-hidden="true" className="w-3 shrink-0 select-none">
+                      {line.type === 'add'
+                        ? '+'
+                        : line.type === 'remove'
+                          ? '-'
+                          : ' '}
+                    </span>
+                    <span className="whitespace-pre-wrap break-all">
+                      {line.text || ' '}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : null}
+      </div>
+
+      {/* Single Composer */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void sendPrompt(input);
+        }}
+        className="border-t border-[var(--border)] p-2.5"
+      >
+        <div className="flex items-end gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-canvas)] p-1.5 focus-within:border-[var(--accent)]">
+          <textarea
+            rows={2}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                e.preventDefault();
+                void sendPrompt(input);
+              }
+            }}
+            placeholder="Ask AI... (⌘/Ctrl+Enter)"
+            aria-label="Ask AI prompt"
+            className="min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1 text-[13px] text-[var(--text)] placeholder:text-[var(--text-muted)] focus:outline-none"
+          />
+          <IconButton
+            type="submit"
+            variant="primary"
+            size="sm"
+            disabled={loading || !input.trim()}
+            aria-label="Send AI prompt"
+            title="Send (Cmd/Ctrl+Enter)"
+          >
+            <Send className="h-3.5 w-3.5 stroke-[1.5]" />
+          </IconButton>
+        </div>
+      </form>
+    </aside>
+  );
+});
+```
+
+### `src/app/page.tsx (Shell, Header, Mobile Nav & Sheets: L1145-end)`
+
+```tsx
           <h2 className="font-serif text-lg font-medium text-[var(--ink-primary)]">
             Sign-in complete
           </h2>
@@ -145,37 +3188,45 @@
         }`}
       >
         <div className="flex min-w-0 items-center gap-2">
-          <button
-            type="button"
-            tabIndex={settings.showTopBar ? 0 : -1}
-            onClick={() =>
-              updateSettings({ showLeftRail: !settings.showLeftRail })
-            }
-            aria-label={
-              settings.showLeftRail
-                ? 'Hide left navigation rail'
-                : 'Show left navigation rail'
-            }
-            title="Toggle left sidebar (Cmd+B)"
-            className={`hidden h-8 w-8 items-center justify-center border transition-colors md:inline-flex ${
-              settings.showLeftRail
-                ? 'border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]'
-                : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--accent-sage)]'
+          {!settings.showLeftRail ? (
+            <button
+              type="button"
+              tabIndex={settings.showTopBar ? 0 : -1}
+              onClick={() =>
+                updateSettings({ showLeftRail: !settings.showLeftRail })
+              }
+              aria-label="Show left navigation rail"
+              title="Show left sidebar (Cmd+B)"
+              className="hidden h-8 w-8 items-center justify-center rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--accent-sage)] transition-colors hover:text-[var(--ink-primary)] md:inline-flex"
+            >
+              <PanelLeft className="h-4 w-4 stroke-[1.5]" />
+            </button>
+          ) : null}
+
+          <div className="flex items-center gap-2 md:hidden">
+            <h1 className="font-serif text-[22px] font-semibold tracking-tight text-[var(--ink-primary)]">
+              {activeSection === 'quick'
+                ? 'Capture'
+                : activeSection === 'agenda'
+                  ? 'Today'
+                  : activeSection === 'notes'
+                    ? 'Notes'
+                    : activeSection === 'git'
+                      ? 'Git Sandbox'
+                      : 'Git Inspector'}
+            </h1>
+            {sectionCounts[activeSection] > 0 ? (
+              <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink-muted)]">
+                {sectionCounts[activeSection]}
+              </span>
+            ) : null}
+          </div>
+
+          <div
+            className={`relative ${
+              settings.showLeftRail ? 'md:hidden' : ''
             }`}
           >
-            <PanelLeft className="h-4 w-4 stroke-[1.5]" />
-          </button>
-
-          <span className="inline-flex items-center gap-1.5 font-serif text-base font-medium tracking-tight text-[var(--ink-primary)] md:hidden">
-            <img
-              src="/icon-192.png"
-              alt="Knowted logo"
-              className="h-5 w-5 rounded border border-[var(--border-hairline)] object-cover"
-            />
-            <span>Knowted</span>
-          </span>
-
-          <div className="relative">
             <button
               type="button"
               tabIndex={settings.showTopBar ? 0 : -1}
@@ -183,7 +3234,7 @@
                 if (user) {
                   setSyncPanelOpen((prev) => !prev);
                 } else {
-                  setAuthModalOpen(true);
+                  router.push('/login');
                 }
               }}
               title={
@@ -191,7 +3242,8 @@
                   ? `Signed in as ${user.email ?? 'user'}. Click for sync details.`
                   : 'Sign in to enable Supabase cloud sync'
               }
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-transparent px-3 font-mono text-[11px] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+              aria-label={syncLabel}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-transparent px-2 font-mono text-[11px] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] md:h-8 md:px-2.5"
             >
               {syncState === 'synced' ? (
                 <Cloud className="h-4 w-4 stroke-[1.5] text-[var(--accent-sage)]" />
@@ -203,7 +3255,7 @@
                 <CloudOff className="h-4 w-4 stroke-[1.5] text-[var(--ink-muted)]" />
               )}
               <span
-                className={
+                className={`hidden md:inline ${
                   syncState === 'synced'
                     ? 'text-[var(--accent-sage)]'
                     : syncState === 'syncing'
@@ -211,7 +3263,7 @@
                       : syncState === 'error'
                         ? 'text-[var(--accent-terracotta)]'
                         : 'text-[var(--ink-muted)]'
-                }
+                }`}
               >
                 {syncLabel}
               </span>
@@ -340,36 +3392,38 @@
             tabIndex={settings.showTopBar ? 0 : -1}
             onClick={() => setPaletteOpen(true)}
             aria-label="Search or run command"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-transparent text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)] sm:hidden"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-transparent text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)] md:hidden"
           >
             <Search className="h-4 w-4 stroke-[1.5]" />
           </button>
 
-          <div className="relative hidden min-w-0 flex-1 items-center sm:flex">
-            <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 stroke-[1.5] text-[var(--ink-muted)]" />
-            <input
-              ref={searchInputRef}
-              tabIndex={settings.showTopBar ? 0 : -1}
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search (/)"
-              aria-label="Search items"
-              className="h-8 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-8 pr-7 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
-            />
-            {searchQuery ? (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
-                className="absolute right-1.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-              >
-                <X className="h-3.5 w-3.5 stroke-[1.5]" />
-              </button>
-            ) : null}
-          </div>
+          {!settings.showLeftRail ? (
+            <div className="relative hidden min-w-0 max-w-sm flex-1 items-center md:flex">
+              <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 stroke-[1.5] text-[var(--ink-muted)]" />
+              <input
+                ref={searchInputRef}
+                tabIndex={settings.showTopBar ? 0 : -1}
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search (/)"
+                aria-label="Search items"
+                className="h-8 w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-8 pr-7 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-sage)] focus:outline-none"
+              />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-1.5 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                >
+                  <X className="h-3.5 w-3.5 stroke-[1.5]" />
+                </button>
+              ) : null}
+            </div>
+          ) : null}
 
-          <div className="relative">
+          <div className="relative hidden md:block">
             <button
               type="button"
               tabIndex={settings.showTopBar ? 0 : -1}
@@ -520,7 +3574,7 @@
             ) : null}
           </div>
 
-          <div className="relative">
+          <div className="relative hidden md:block">
             <button
               type="button"
               tabIndex={settings.showTopBar ? 0 : -1}
@@ -581,19 +3635,6 @@
                   </span>
                   <span className="text-[10px] text-[var(--ink-muted)]">Cmd+K</span>
                 </button>
-                {geminiOrbHidden ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMoreMenuOpen(false);
-                      setGeminiOrbHidden(false);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[var(--accent-gold)] transition-colors hover:bg-[var(--bg-surface)]"
-                  >
-                    <Sparkles className="h-3.5 w-3.5 stroke-[1.5]" />
-                    <span>Show Gemini AI</span>
-                  </button>
-                ) : null}
               </div>
             ) : null}
           </div>
@@ -606,16 +3647,16 @@
                 onClick={() => void signOut()}
                 title={`Signed in as ${user.email ?? 'account'} — click to sign out`}
                 aria-label="Sign out"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-transparent px-2.5 text-xs font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
+                className="hidden h-8 items-center gap-1.5 rounded-md border border-transparent px-2.5 text-xs font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] md:inline-flex"
               >
                 <LogOut className="h-4 w-4 stroke-[1.5]" />
-                <span className="hidden sm:inline">Sign out</span>
+                <span>Sign out</span>
               </button>
             ) : (
               <Link
                 href="/login"
                 tabIndex={settings.showTopBar ? 0 : -1}
-                className="inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--accent-strong)] bg-[var(--accent-strong)] px-3 text-xs font-medium text-[var(--on-accent)] hover:opacity-90"
+                className="hidden h-8 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-sm)] border border-[var(--accent-strong)] bg-[var(--accent-strong)] px-3 text-xs font-medium text-[var(--on-accent)] hover:opacity-90 md:inline-flex"
               >
                 <LogIn className="h-4 w-4 stroke-[1.5]" />
                 <span>Sign in</span>
@@ -670,6 +3711,25 @@
               setProfileIsSetup(false);
               setProfileDialogOpen(true);
             }}
+            syncLabel={syncLabel}
+            syncState={
+              !user
+                ? 'local'
+                : syncState === 'synced'
+                  ? 'synced'
+                  : syncState === 'syncing'
+                    ? 'syncing'
+                    : syncState === 'error'
+                      ? 'error'
+                      : 'local'
+            }
+            onOpenSync={() => {
+              if (user) {
+                setSyncPanelOpen((prev) => !prev);
+              } else {
+                router.push('/login');
+              }
+            }}
           />
         </div>
 
@@ -719,7 +3779,7 @@
                     onClick={() => handleSelectSection(nav.section)}
                     className={`inline-flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-md border px-1 text-[10px] font-medium transition-colors ${
                       isActive
-                        ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                        ? 'border-[var(--accent)]/40 bg-[var(--accent)]/15 text-[var(--accent)]'
                         : 'border-transparent text-[var(--ink-muted)] hover:bg-[var(--bg-surface)]'
                     }`}
                   >
@@ -733,7 +3793,7 @@
                 type="button"
                 onClick={() => setMobileAddOpen(true)}
                 aria-label="Quick capture"
-                className="mx-auto inline-flex h-10 w-12 items-center justify-center rounded-md border border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)] shadow-none hover:opacity-90"
+                className="mx-auto inline-flex h-11 w-12 items-center justify-center rounded-lg border border-[var(--accent-strong)] bg-[var(--accent-strong)] text-[var(--on-accent)] shadow-none hover:opacity-90"
               >
                 <Plus className="h-5 w-5 stroke-[2]" />
               </button>
@@ -743,7 +3803,7 @@
                 onClick={() => handleSelectSection('quick')}
                 className={`inline-flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-md border px-1 text-[10px] font-medium transition-colors ${
                   activeSection === 'quick'
-                    ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                    ? 'border-[var(--accent)]/40 bg-[var(--accent)]/15 text-[var(--accent)]'
                     : 'border-transparent text-[var(--ink-muted)] hover:bg-[var(--bg-surface)]'
                 }`}
               >
@@ -756,7 +3816,7 @@
                 onClick={() => setMobileMoreOpen(true)}
                 className={`inline-flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-md border px-1 text-[10px] font-medium transition-colors ${
                   activeSection === 'git' || activeSection === 'git-inspector'
-                    ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
+                    ? 'border-[var(--accent)]/40 bg-[var(--accent)]/15 text-[var(--accent)]'
                     : 'border-transparent text-[var(--ink-muted)] hover:bg-[var(--bg-surface)]'
                 }`}
               >
@@ -887,7 +3947,7 @@
                   isSignedIn={Boolean(user)}
                   searchQuery={searchQuery}
                   onRefreshCalendar={() => void refreshCalendar()}
-                  onOpenAuth={() => setAuthModalOpen(true)}
+                  onOpenAuth={() => router.push('/login')}
                   onCreateDeadline={handleCreateTask}
                   onToggleComplete={handleToggleComplete}
                   onUpdate={handleUpdateItem}
@@ -898,34 +3958,16 @@
             </div>
             </ErrorBoundary>
           </section>
-
-          {/* Desktop quiet bottom status line */}
-          <footer className="order-3 hidden h-7 shrink-0 items-center justify-between border-t border-[var(--border)] bg-[var(--bg-surface)] px-4 font-mono text-[11px] text-[var(--text-muted)] md:flex">
-            <StatusChip
-              state={
-                !user
-                  ? 'local-only'
-                  : syncState === 'synced'
-                    ? 'synced'
-                    : syncState === 'syncing'
-                      ? 'syncing'
-                      : syncState === 'error'
-                        ? 'error'
-                        : 'local-only'
-              }
-              pendingCount={pendingLocalCount}
-            />
-            <div className="flex items-center gap-3">
-              <span>{currentThemeLabel}</span>
-            </div>
-          </footer>
         </main>
       </div>
 
       {/* Mobile (+) Quick Capture Bottom Sheet */}
       <Sheet
         open={mobileAddOpen}
-        onClose={() => setMobileAddOpen(false)}
+        onClose={() => {
+          mobileDictation.stop();
+          setMobileAddOpen(false);
+        }}
         title="New Capture"
       >
         <form onSubmit={handleMobileAddSubmit}>
@@ -951,20 +3993,58 @@
               </button>
             ))}
           </div>
-          <input
-            type="text"
-            autoFocus
-            value={mobileAddTitle}
-            onChange={(e) => setMobileAddTitle(e.target.value)}
-            placeholder={
-              mobileAddType === 'quick'
-                ? 'Jot a thought...'
-                : mobileAddType === 'task'
-                  ? 'Task title...'
-                  : 'Checklist item...'
-            }
-            className="mb-2.5 h-11 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
-          />
+          <div className="mb-2.5 flex items-center gap-2">
+            <input
+              type="text"
+              autoFocus
+              value={mobileAddTitle}
+              onChange={(e) => setMobileAddTitle(e.target.value)}
+              placeholder={
+                mobileAddType === 'quick'
+                  ? 'Jot a thought...'
+                  : mobileAddType === 'task'
+                    ? 'Task title...'
+                    : 'Checklist item...'
+              }
+              className="h-11 min-w-0 flex-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-base text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={mobileDictation.toggle}
+              aria-label={
+                mobileDictation.listening
+                  ? 'Stop voice dictation'
+                  : 'Start voice dictation'
+              }
+              aria-pressed={mobileDictation.listening}
+              className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border transition-colors ${
+                mobileDictation.listening
+                  ? 'border-[var(--accent-terracotta)] bg-[var(--accent-terracotta)]/15 text-[var(--accent-terracotta)]'
+                  : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text)]'
+              }`}
+            >
+              {mobileDictation.listening ? (
+                <Square className="h-4 w-4 fill-current stroke-[1.5]" />
+              ) : (
+                <Mic className="h-4 w-4 stroke-[1.5]" />
+              )}
+            </button>
+          </div>
+          {mobileDictation.listening || mobileDictation.error ? (
+            <p
+              className={`mb-2.5 font-mono text-[11px] ${
+                mobileDictation.error
+                  ? 'text-[var(--accent-terracotta)]'
+                  : 'text-[var(--accent)]'
+              }`}
+            >
+              {mobileDictation.error
+                ? mobileDictation.error
+                : mobileDictation.interimText
+                  ? `Listening: "${mobileDictation.interimText}"`
+                  : 'Listening… speak now'}
+            </p>
+          ) : null}
           {mobileAddType === 'task' ? (
             <input
               type="datetime-local"
@@ -988,51 +4068,120 @@
         onClose={() => setMobileMoreOpen(false)}
         title="Tools & Settings"
       >
-        <div className="space-y-1 font-mono text-xs">
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMoreOpen(false);
-              handleSelectSection('git');
-            }}
-            className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--text)] hover:bg-[var(--bg-surface)]"
-          >
-            <GitBranch className="h-4 w-4 stroke-[1.5]" />
-            <span>Git Sandbox</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMoreOpen(false);
-              handleSelectSection('git-inspector');
-            }}
-            className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--text)] hover:bg-[var(--bg-surface)]"
-          >
-            <FolderGit2 className="h-4 w-4 stroke-[1.5]" />
-            <span>Git Inspector</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMoreOpen(false);
-              setAccessibilityOpen(true);
-            }}
-            className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--text)] hover:bg-[var(--bg-surface)]"
-          >
-            <SlidersHorizontal className="h-4 w-4 stroke-[1.5]" />
-            <span>Settings &amp; Themes</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMoreOpen(false);
-              setFeedbackOpen(true);
-            }}
-            className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--accent-peach)] hover:bg-[var(--bg-surface)]"
-          >
-            <MessageSquarePlus className="h-4 w-4 stroke-[1.5]" />
-            <span>Send Feedback</span>
-          </button>
+        <div className="space-y-3 font-mono text-xs">
+          {/* Account & Sync card */}
+          <div className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--bg-surface)] p-3">
+            <div className="min-w-0">
+              <p className="truncate font-serif text-sm font-medium text-[var(--text)]">
+                {user
+                  ? profile?.display_name || (profile ? `@${profile.handle}` : user.email)
+                  : 'Local only'}
+              </p>
+              <p className="truncate text-[11px] text-[var(--text-muted)]">
+                {user ? syncLabel : 'Sign in to sync across devices'}
+              </p>
+            </div>
+            {user ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  setProfileIsSetup(false);
+                  setProfileDialogOpen(true);
+                }}
+                className="shrink-0 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-1.5 text-[11px] text-[var(--text)]"
+              >
+                Profile
+              </button>
+            ) : (
+              <Link
+                href="/login"
+                onClick={() => setMobileMoreOpen(false)}
+                className="shrink-0 rounded-[var(--radius-sm)] bg-[var(--accent-strong)] px-3 py-1.5 text-[11px] font-medium text-[var(--on-accent)]"
+              >
+                Sign in
+              </Link>
+            )}
+          </div>
+
+          {/* Quick Theme Switcher */}
+          <div className="flex items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--bg-surface)] p-2">
+            <span className="px-1.5 text-[11px] text-[var(--text-muted)]">Theme</span>
+            <div className="flex gap-1">
+              {(
+                [
+                  { id: 'evening', label: 'Evening' },
+                  { id: 'paper', label: 'Paper' },
+                  { id: 'system', label: 'System' },
+                ] as const
+              ).map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={(e) =>
+                    updateSettings(
+                      { theme: preset.id },
+                      { clientX: e.clientX, clientY: e.clientY }
+                    )
+                  }
+                  className={`rounded-[var(--radius-sm)] px-2.5 py-1 text-[11px] transition-colors ${
+                    settings.theme === preset.id
+                      ? 'bg-[var(--accent-strong)] text-[var(--on-accent)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                handleSelectSection('git');
+              }}
+              className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--text)] hover:bg-[var(--bg-surface)]"
+            >
+              <GitBranch className="h-4 w-4 stroke-[1.5]" />
+              <span>Git Sandbox</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                handleSelectSection('git-inspector');
+              }}
+              className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--text)] hover:bg-[var(--bg-surface)]"
+            >
+              <FolderGit2 className="h-4 w-4 stroke-[1.5]" />
+              <span>Git Inspector</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                setAccessibilityOpen(true);
+              }}
+              className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--text)] hover:bg-[var(--bg-surface)]"
+            >
+              <SlidersHorizontal className="h-4 w-4 stroke-[1.5]" />
+              <span>Settings &amp; All Themes</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                setFeedbackOpen(true);
+              }}
+              className="flex h-11 w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 text-left text-[var(--accent-peach)] hover:bg-[var(--bg-surface)]"
+            >
+              <MessageSquarePlus className="h-4 w-4 stroke-[1.5]" />
+              <span>Send Feedback</span>
+            </button>
+          </div>
         </div>
       </Sheet>
 
@@ -1066,11 +4215,6 @@
         onClose={() => setAccessibilityOpen(false)}
       />
 
-      <AuthModal
-        open={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-      />
-
       <FeedbackModal
         open={feedbackOpen}
         userEmail={user?.email ?? null}
@@ -1093,3152 +4237,10 @@
         />
       ) : null}
 
-      <FloatingGemini
-        items={items}
-        folders={folders}
-        activeNote={activeNote}
-        onApplyNoteBody={handleApplyCopilotBody}
-        hidden={geminiOrbHidden}
-        onHideChange={setGeminiOrbHidden}
-      />
-
       <ErrorToast />
     </div>
   );
 }
-```
-
-### `src/components/left-nav-rail.tsx`
-
-```tsx
-'use client';
-
-import { memo, useState } from 'react';
-import {
-  Calendar,
-  ChevronDown,
-  ChevronRight,
-  Download,
-  FileText,
-  FolderGit2,
-  GitBranch,
-  GripVertical,
-  PanelLeftClose,
-  Pin,
-  Search,
-  SlidersHorizontal,
-  Wrench,
-  Zap,
-} from 'lucide-react';
-import {
-  PRIMARY_NAV_SECTIONS,
-  SECONDARY_NAV_SECTIONS,
-  type NavSection,
-} from '@/lib/items/constants';
-import { Kbd, Avatar } from '@/components/ui';
-import type { UserProfile } from '@/components/profile-dialog';
-
-interface LeftNavRailProps {
-  activeSection: NavSection;
-  counts: Record<NavSection, number>;
-  pinned: boolean;
-  hovered: boolean;
-  width: number;
-  dragging: boolean;
-  onSelectSection: (section: NavSection) => void;
-  onTogglePin: () => void;
-  onMouseEnter?: () => void;
-  onMouseLeave?: () => void;
-  onDragStartPane?: () => void;
-  paletteKey?: string;
-  onOpenPalette?: () => void;
-  onOpenSettings?: () => void;
-  onExportBackup?: () => void;
-  profile?: UserProfile | null;
-  onOpenProfile?: () => void;
-}
-
-function SectionIcon({ section }: { section: NavSection }) {
-  const cls = 'h-4 w-4 shrink-0 stroke-[1.5]';
-  switch (section) {
-    case 'quick':
-      return <Zap className={cls} />;
-    case 'notes':
-      return <FileText className={cls} />;
-    case 'git':
-      return <GitBranch className={cls} />;
-    case 'git-inspector':
-      return <FolderGit2 className={cls} />;
-    case 'agenda':
-      return <Calendar className={cls} />;
-  }
-}
-
-export const LeftNavRail = memo(function LeftNavRail({
-  activeSection,
-  counts,
-  pinned,
-  hovered,
-  width,
-  dragging,
-  onSelectSection,
-  onTogglePin,
-  onMouseEnter,
-  onMouseLeave,
-  onDragStartPane,
-  paletteKey = 'k',
-  onOpenPalette,
-  onOpenSettings,
-  onExportBackup,
-  profile,
-  onOpenProfile,
-}: LeftNavRailProps) {
-  const isFloating = !pinned;
-  const isVisible = pinned || hovered;
-  const [toolsOpen, setToolsOpen] = useState(
-    activeSection === 'git' || activeSection === 'git-inspector'
-  );
-
-  return (
-    <aside
-      aria-label="Primary navigation"
-      aria-hidden={!isVisible}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-      style={{ width: isVisible ? `${width}px` : '0px' }}
-      className={`${
-        isFloating
-          ? 'fixed top-0 bottom-0 left-0 z-40 will-change-[transform,opacity]'
-          : 'relative shrink-0'
-      } hidden overflow-hidden bg-[var(--bg-surface)] md:flex md:flex-col ${
-        isVisible
-          ? 'border-r border-[var(--border-hairline)] opacity-100 translate-x-0'
-          : 'pointer-events-none border-r-0 opacity-0 -translate-x-4'
-      } ${
-        dragging
-          ? 'transition-none'
-          : 'transition-[width,transform,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
-      }`}
-    >
-      <div
-        style={{ width: `${width}px` }}
-        className="flex min-h-0 flex-1 flex-col justify-between"
-      >
-        <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
-          <div
-            draggable={Boolean(onDragStartPane)}
-            onDragStart={() => onDragStartPane?.()}
-            title="Drag to rearrange sidebar position"
-            className="mb-3 flex cursor-grab items-center justify-between gap-2 px-1 active:cursor-grabbing"
-          >
-            <div className="flex items-center gap-2">
-              <GripVertical className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--ink-muted)] opacity-50" />
-              <img
-                src="/icon-192.png"
-                alt="Knowted logo"
-                className="h-5 w-5 shrink-0 rounded-md border border-[var(--border-hairline)] object-cover"
-              />
-              <span className="font-serif text-base font-medium tracking-tight text-[var(--ink-primary)]">
-                Knowted
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={onTogglePin}
-              title={pinned ? 'Collapse sidebar (Cmd+B)' : 'Pin sidebar open'}
-              aria-label={pinned ? 'Collapse sidebar' : 'Pin sidebar open'}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-transparent text-[var(--ink-muted)] transition-colors hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]"
-            >
-              {pinned ? (
-                <PanelLeftClose className="h-3.5 w-3.5 stroke-[1.5]" />
-              ) : (
-                <Pin className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-sage)]" />
-              )}
-            </button>
-          </div>
-
-          <button
-            type="button"
-            tabIndex={isVisible ? 0 : -1}
-            onClick={() => onOpenPalette?.()}
-            className="mb-3 flex h-8 w-full items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--text-muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)]"
-          >
-            <span className="flex items-center gap-2">
-              <Search className="h-3.5 w-3.5 stroke-[1.5]" />
-              <span>Search</span>
-            </span>
-            <Kbd shortcut={paletteKey} mod />
-          </button>
-
-          <nav aria-label="Primary sections" className="space-y-1">
-            {PRIMARY_NAV_SECTIONS.map((entry) => {
-              const isActive = activeSection === entry.section;
-              const count = counts[entry.section];
-
-              return (
-                <button
-                  key={entry.section}
-                  type="button"
-                  tabIndex={isVisible ? 0 : -1}
-                  onClick={() => onSelectSection(entry.section)}
-                  className={`flex min-h-[34px] w-full items-center justify-between rounded-md border px-2.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)] ${
-                    isActive
-                      ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
-                      : 'border-transparent text-[var(--ink-primary)] hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)]'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <SectionIcon section={entry.section} />
-                    <span>{entry.label}</span>
-                  </span>
-                  {count > 0 ? (
-                    <span
-                      className={`font-mono text-[11px] ${
-                        isActive
-                          ? 'text-[var(--on-accent)] opacity-90'
-                          : 'text-[var(--ink-muted)]'
-                      }`}
-                    >
-                      {count}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="border-t border-[var(--border-hairline)] p-3">
-          <button
-            type="button"
-            tabIndex={isVisible ? 0 : -1}
-            onClick={() => setToolsOpen((prev) => !prev)}
-            aria-expanded={toolsOpen}
-            className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs font-medium text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]"
-          >
-            <span className="flex items-center gap-2">
-              <Wrench className="h-3.5 w-3.5 stroke-[1.5]" />
-              <span>Tools</span>
-            </span>
-            {toolsOpen ? (
-              <ChevronDown className="h-3.5 w-3.5 stroke-[1.5]" />
-            ) : (
-              <ChevronRight className="h-3.5 w-3.5 stroke-[1.5]" />
-            )}
-          </button>
-
-          {toolsOpen ? (
-            <div className="mt-1 space-y-0.5 pl-1">
-              {SECONDARY_NAV_SECTIONS.map((entry) => {
-                const isActive = activeSection === entry.section;
-                return (
-                  <button
-                    key={entry.section}
-                    type="button"
-                    tabIndex={isVisible ? 0 : -1}
-                    onClick={() => onSelectSection(entry.section)}
-                    className={`flex min-h-[32px] w-full items-center justify-between rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
-                      isActive
-                        ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
-                        : 'border-transparent text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <SectionIcon section={entry.section} />
-                      <span>{entry.label}</span>
-                    </span>
-                    {counts[entry.section] > 0 ? (
-                      <span className="font-mono text-[10px]">
-                        {counts[entry.section]}
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
-              {onExportBackup ? (
-                <button
-                  type="button"
-                  tabIndex={isVisible ? 0 : -1}
-                  onClick={onExportBackup}
-                  className="flex min-h-[32px] w-full items-center gap-2 rounded-md px-2.5 py-1 text-xs font-medium text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]"
-                >
-                  <Download className="h-3.5 w-3.5 stroke-[1.5]" />
-                  <span>Export backup</span>
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-
-          {onOpenSettings ? (
-            <button
-              type="button"
-              tabIndex={isVisible ? 0 : -1}
-              onClick={onOpenSettings}
-              className="mt-0.5 flex min-h-[32px] w-full items-center justify-between rounded-md px-2 py-1.5 text-xs font-medium text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]"
-            >
-              <span className="flex items-center gap-2">
-                <SlidersHorizontal className="h-3.5 w-3.5 stroke-[1.5]" />
-                <span>Settings</span>
-              </span>
-              <kbd className="font-mono text-[10px]">⌘,</kbd>
-            </button>
-          ) : null}
-
-          <button
-            type="button"
-            tabIndex={isVisible ? 0 : -1}
-            onClick={() => onOpenPalette?.()}
-            className="mt-1 flex w-full items-center justify-between rounded-[var(--radius-sm)] px-2 py-1 text-left font-mono text-[11px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--text)]"
-          >
-            <span>Keyboard shortcuts</span>
-            <Kbd shortcut={paletteKey} mod />
-          </button>
-
-          {profile && onOpenProfile ? (
-            <button
-              type="button"
-              tabIndex={isVisible ? 0 : -1}
-              onClick={onOpenProfile}
-              className="mt-2 flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--bg-canvas)] p-2 text-left transition-colors hover:border-[var(--accent)]"
-            >
-              <Avatar
-                seed={profile.avatar_seed}
-                label={profile.display_name || profile.handle}
-                size={28}
-              />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[12px] font-medium text-[var(--text)]">
-                  {profile.display_name || profile.handle}
-                </p>
-                <p className="truncate font-mono text-[10px] text-[var(--text-muted)]">
-                  @{profile.handle}
-                </p>
-              </div>
-            </button>
-          ) : null}
-        </div>
-      </div>
-    </aside>
-  );
-});
-```
-
-### `src/components/notes-workspace.tsx`
-
-```tsx
-'use client';
-
-import { useEffect, useMemo, useState } from 'react';
-import {
-  ArrowLeft,
-  Columns2,
-  FilePlus,
-  FileText,
-  Folder as FolderIcon,
-  Globe,
-  PanelLeft,
-  Plus,
-  Terminal,
-  X,
-} from 'lucide-react';
-import type { HtmlPreviewPayload } from '@/components/code-block-renderer';
-import { FolderTree } from '@/components/folder-tree';
-import { NoteEditor } from '@/components/note-editor';
-import { ResizeHandle } from '@/components/resize-handle';
-import dynamic from 'next/dynamic';
-import type { TerminalOutputPayload } from '@/components/terminal-panel';
-
-const TerminalPanel = dynamic(
-  () => import('@/components/terminal-panel').then((m) => m.TerminalPanel),
-  { ssr: false }
-);
-import { formatTimestamp } from '@/lib/items/constants';
-import { buildFolderPath, type FolderSelection } from '@/lib/items/folders';
-import { useAnimatedPresence } from '@/lib/ui/use-animated-presence';
-import type { Folder, Item } from '@/lib/types/item';
-
-export interface NotesImportSummary {
-  folderCount: number;
-  noteCount: number;
-  skippedCount: number;
-  rootFolderId: string | null;
-}
-
-const HTML_TAB_ID = '__html_preview__';
-const TERMINAL_TAB_ID = '__terminal__';
-
-interface NotesWorkspaceProps {
-  notes: Item[];
-  userId: string | null;
-  folders: Folder[];
-  searchQuery: string;
-  showNavigator: boolean;
-  onToggleNavigator: () => void;
-  navigatorSide?: 'left' | 'right';
-  onNavigatorSideChange?: (side: 'left' | 'right') => void;
-  explorerWidth: number;
-  onExplorerWidthChange: (width: number) => void;
-  navigatorSplitHeight?: number;
-  onNavigatorSplitHeightChange?: (height: number) => void;
-  htmlSplitWidth: number;
-  onHtmlSplitWidthChange: (width: number) => void;
-  terminalHeight: number;
-  onTerminalHeightChange: (height: number) => void;
-  onCreateNote: (folderId: string | null) => Item;
-  onUpdateNote: (
-    id: string,
-    patch: Partial<Pick<Item, 'title' | 'body' | 'folder_id' | 'attachments'>>
-  ) => void;
-  onDeleteNote: (note: Item) => void;
-  onCreateFolder: (name: string, parentId: string | null) => void;
-  onRenameFolder: (folderId: string, newName: string) => void;
-  onDeleteFolder: (folderId: string) => void;
-  onImportDirectory: (
-    files: FileList,
-    targetParentId: string | null
-  ) => Promise<NotesImportSummary>;
-  onActiveNoteChange?: (noteId: string | null) => void;
-  autoSave?: boolean;
-  showLineNumbers?: boolean;
-  wordWrap?: boolean;
-  tabSize?: 2 | 4;
-  enableAutocomplete?: boolean;
-}
-
-export function NotesWorkspace({
-  notes,
-  userId,
-  folders,
-  searchQuery,
-  showNavigator,
-  onToggleNavigator,
-  navigatorSide = 'left',
-  onNavigatorSideChange,
-  explorerWidth,
-  onExplorerWidthChange,
-  navigatorSplitHeight = 240,
-  onNavigatorSplitHeightChange,
-  htmlSplitWidth,
-  onHtmlSplitWidthChange,
-  terminalHeight,
-  onTerminalHeightChange,
-  onCreateNote,
-  onUpdateNote,
-  onDeleteNote,
-  onCreateFolder,
-  onRenameFolder,
-  onDeleteFolder,
-  onImportDirectory,
-  onActiveNoteChange,
-  autoSave = true,
-  showLineNumbers = true,
-  wordWrap = true,
-  tabSize = 2,
-  enableAutocomplete = true,
-}: NotesWorkspaceProps) {
-  const [selectedFolder, setSelectedFolder] = useState<FolderSelection>('all');
-  const [openNoteIds, setOpenNoteIds] = useState<string[]>([]);
-  const [activeTabId, setActiveTabId] = useState<string | null>(null);
-  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
-  const [mobileView, setMobileView] = useState<'folders' | 'list'>('folders');
-  const [mobileEditorTab, setMobileEditorTab] = useState<
-    'note' | 'terminal' | 'preview'
-  >('note');
-  const [draggingNavPane, setDraggingNavPane] = useState(false);
-  const navigatorPresence = useAnimatedPresence(showNavigator, 320);
-  const [importing, setImporting] = useState(false);
-  const [importStatus, setImportStatus] = useState<string | null>(null);
-  const [visibleLimit, setVisibleLimit] = useState(60);
-
-  // VS Code HTML/CSS Preview tab & split state
-  const [htmlPreview, setHtmlPreview] = useState<HtmlPreviewPayload | null>(
-    null
-  );
-  const [htmlSplitOpen, setHtmlSplitOpen] = useState(false);
-
-  // VS Code Terminal state (docked below or open as tab)
-  const [terminalVisible, setTerminalVisible] = useState(false);
-  const [terminalAsTab, setTerminalAsTab] = useState(false);
-  const [terminalRunning, setTerminalRunning] = useState(false);
-  const [terminalOutput, setTerminalOutput] =
-    useState<TerminalOutputPayload | null>(null);
-  const [stdinText, setStdinText] = useState('');
-
-  const noteFolders = useMemo(
-    () => folders.filter((f) => f.section === 'notes'),
-    [folders]
-  );
-
-  const folderPathMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const f of noteFolders) {
-      map.set(f.id, buildFolderPath(noteFolders, f.id));
-    }
-    return map;
-  }, [noteFolders]);
-
-  const notesById = useMemo(
-    () => new Map(notes.map((n) => [n.id, n])),
-    [notes]
-  );
-
-  const visibleNotes = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const folderIds = new Set(noteFolders.map((f) => f.id));
-
-    return notes
-      .filter((note) => {
-        if (selectedFolder === 'root') {
-          if (note.folder_id && folderIds.has(note.folder_id)) return false;
-        } else if (selectedFolder !== 'all') {
-          if (note.folder_id !== selectedFolder) return false;
-        }
-
-        if (!q) return true;
-        return (
-          note.title.toLowerCase().includes(q) ||
-          note.body.toLowerCase().includes(q)
-        );
-      })
-      .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
-  }, [notes, noteFolders, selectedFolder, searchQuery]);
-
-  const validOpenNoteTabs = useMemo(
-    () => openNoteIds.filter((id) => notesById.has(id)),
-    [openNoteIds, notesById]
-  );
-
-  const resolvedActiveTabId = useMemo(() => {
-    if (activeTabId === HTML_TAB_ID && htmlPreview && !htmlSplitOpen) {
-      return HTML_TAB_ID;
-    }
-    if (activeTabId === TERMINAL_TAB_ID && terminalAsTab) {
-      return TERMINAL_TAB_ID;
-    }
-    if (activeTabId && notesById.has(activeTabId)) {
-      return activeTabId;
-    }
-    if (validOpenNoteTabs.length > 0) {
-      return validOpenNoteTabs[0];
-    }
-    return visibleNotes[0]?.id ?? null;
-  }, [
-    activeTabId,
-    htmlPreview,
-    htmlSplitOpen,
-    terminalAsTab,
-    notesById,
-    validOpenNoteTabs,
-    visibleNotes,
-  ]);
-
-  const activeNote = useMemo(() => {
-    if (
-      resolvedActiveTabId &&
-      resolvedActiveTabId !== HTML_TAB_ID &&
-      resolvedActiveTabId !== TERMINAL_TAB_ID
-    ) {
-      return notesById.get(resolvedActiveTabId) ?? null;
-    }
-    const lastNoteId = validOpenNoteTabs[0] ?? visibleNotes[0]?.id ?? null;
-    return lastNoteId ? notesById.get(lastNoteId) ?? null : null;
-  }, [resolvedActiveTabId, notesById, validOpenNoteTabs, visibleNotes]);
-
-  const targetCreateFolderId =
-    selectedFolder === 'all' || selectedFolder === 'root'
-      ? null
-      : selectedFolder;
-
-  function openNoteTab(noteId: string) {
-    setOpenNoteIds((prev) =>
-      prev.includes(noteId) ? prev : [...prev, noteId]
-    );
-    setActiveTabId(noteId);
-    setMobileSheetOpen(true);
-  }
-
-  function closeNoteTab(noteId: string) {
-    setOpenNoteIds((prev) => {
-      const next = prev.filter((id) => id !== noteId);
-      if (activeTabId === noteId) {
-        setActiveTabId(next[next.length - 1] ?? null);
-      }
-      return next;
-    });
-  }
-
-  function handleCreateNoteInFolder(folderId: string | null) {
-    const created = onCreateNote(folderId);
-    setSelectedFolder(folderId ?? 'root');
-    openNoteTab(created.id);
-  }
-
-  useEffect(() => {
-    onActiveNoteChange?.(activeNote?.id ?? null);
-  }, [activeNote?.id, onActiveNoteChange]);
-
-  async function handleImport(files: FileList, targetParentId: string | null) {
-    setImporting(true);
-    setImportStatus(null);
-    try {
-      const summary = await onImportDirectory(files, targetParentId);
-      if (summary.rootFolderId) {
-        setSelectedFolder(summary.rootFolderId);
-      }
-      const skippedPart =
-        summary.skippedCount > 0 ? ` (${summary.skippedCount} skipped)` : '';
-      setImportStatus(
-        `Imported ${summary.noteCount} notes across ${summary.folderCount} folders${skippedPart}.`
-      );
-    } catch {
-      setImportStatus('Import failed. Please try selecting a smaller folder.');
-    } finally {
-      setImporting(false);
-    }
-  }
-
-  function handleTerminalDrag(e: React.PointerEvent<HTMLDivElement>) {
-    e.preventDefault();
-    const startY = e.clientY;
-    const startH = terminalHeight;
-
-    function onMove(ev: PointerEvent) {
-      const delta = startY - ev.clientY;
-      onTerminalHeightChange(Math.min(420, Math.max(120, Math.round(startH + delta))));
-    }
-    function onUp() {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    }
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  }
-
-  function handleNavigatorSplitDrag(e: React.PointerEvent<HTMLDivElement>) {
-    e.preventDefault();
-    const startY = e.clientY;
-    const startH = navigatorSplitHeight;
-
-    function onMove(ev: PointerEvent) {
-      const delta = ev.clientY - startY;
-      onNavigatorSplitHeightChange?.(
-        Math.min(480, Math.max(120, Math.round(startH + delta)))
-      );
-    }
-    function onUp() {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    }
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  }
-
-  return (
-    <div
-      className={`flex h-full min-h-0 flex-col gap-2 p-1.5 md:p-2.5 ${
-        navigatorSide === 'right' ? 'md:flex-row-reverse' : 'md:flex-row'
-      }`}
-    >
-      {/* Hideable & Resizable Navigator + Notes List */}
-      {navigatorPresence.mounted ? (
-        <>
-          <div
-            onDragOver={(e) => {
-              if (draggingNavPane) e.preventDefault();
-            }}
-            onDrop={() => {
-              if (draggingNavPane) {
-                setDraggingNavPane(false);
-              }
-            }}
-            style={
-              {
-                '--explorer-w': navigatorPresence.closing
-                  ? '0px'
-                  : `${explorerWidth}px`,
-              } as React.CSSProperties
-            }
-            className={`flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-2xl border bg-[var(--bg-surface)]/45 transition-[width,transform,opacity,border-color] duration-[340ms] ease-[cubic-bezier(0.22,1,0.36,1)] md:w-[var(--explorer-w)] md:flex-none md:shrink-0 ${
-              navigatorPresence.closing
-                ? 'pointer-events-none border-transparent opacity-0 ' +
-                  (navigatorSide === 'right' ? 'translate-x-5' : '-translate-x-5')
-                : 'border-[var(--border-hairline)] opacity-100 translate-x-0'
-            }`}
-          >
-            {/* Mobile-only 2-tab switcher: Folders vs Notes list (no stacked clutter) */}
-            <div className="flex shrink-0 items-center border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] md:hidden">
-              <button
-                type="button"
-                onClick={() => setMobileView('folders')}
-                className={`flex-1 py-2.5 font-mono text-xs font-medium transition-colors ${
-                  mobileView === 'folders'
-                    ? 'border-b-2 border-[var(--accent-sage)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]'
-                    : 'text-[var(--ink-muted)]'
-                }`}
-              >
-                Folders
-              </button>
-              <button
-                type="button"
-                onClick={() => setMobileView('list')}
-                className={`flex-1 py-2.5 font-mono text-xs font-medium transition-colors ${
-                  mobileView === 'list'
-                    ? 'border-b-2 border-[var(--accent-sage)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]'
-                    : 'text-[var(--ink-muted)]'
-                }`}
-              >
-                Notes ({visibleNotes.length})
-              </button>
-            </div>
-
-            <div
-              className={
-                mobileView === 'folders'
-                  ? 'flex min-h-0 flex-1 flex-col md:block md:flex-none'
-                  : 'hidden md:block'
-              }
-            >
-              <FolderTree
-                section="notes"
-                folders={noteFolders}
-                items={notes}
-                selectedFolder={selectedFolder}
-                onSelectFolder={(sel) => {
-                  setSelectedFolder(sel);
-                  setVisibleLimit(60);
-                  setMobileView('list');
-                }}
-                onCreateFolder={onCreateFolder}
-                onRenameFolder={onRenameFolder}
-                onDeleteFolder={(folderId) => {
-                  if (selectedFolder === folderId) {
-                    setSelectedFolder('all');
-                  }
-                  onDeleteFolder(folderId);
-                }}
-                onCreateItemInFolder={handleCreateNoteInFolder}
-                onImportDirectory={(files, targetParentId) =>
-                  void handleImport(files, targetParentId)
-                }
-                importing={importing}
-                compact={explorerWidth < 255}
-                fullHeightMobile
-                desktopHeight={navigatorSplitHeight}
-                onHideNavigator={onToggleNavigator}
-                onDragStartNavigator={() => setDraggingNavPane(true)}
-                itemNoun="Note"
-              />
-            </div>
-
-            {onNavigatorSplitHeightChange ? (
-              <div
-                role="separator"
-                aria-orientation="horizontal"
-                aria-label="Resize Navigator folders and notes list"
-                onPointerDown={handleNavigatorSplitDrag}
-                className="hidden h-[6px] shrink-0 cursor-row-resize items-center justify-center md:flex"
-              >
-                <span className="h-[2px] w-10 rounded-full bg-[var(--border-hairline)] transition-colors hover:bg-[var(--accent-sage)]" />
-              </div>
-            ) : null}
-
-            {importStatus ? (
-              <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 font-mono text-[11px] text-[var(--accent-sage)]">
-                <span className="truncate">{importStatus}</span>
-                <button
-                  type="button"
-                  onClick={() => setImportStatus(null)}
-                  aria-label="Dismiss import message"
-                  className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                >
-                  <X className="h-3 w-3 stroke-[1.5]" />
-                </button>
-              </div>
-            ) : null}
-
-            <div
-              className={`${
-                mobileView === 'list' ? 'flex' : 'hidden md:flex'
-              } items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-3 py-1.5`}
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setMobileView('folders')}
-                  className="inline-flex h-7 shrink-0 items-center gap-1 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 font-mono text-[11px] text-[var(--ink-primary)] md:hidden"
-                >
-                  <ArrowLeft className="h-3 w-3 stroke-[1.5]" />
-                  <span>Folders</span>
-                </button>
-                <span className="truncate font-mono text-[11px] text-[var(--ink-muted)]">
-                  {selectedFolder === 'all'
-                    ? 'All Notes'
-                    : selectedFolder === 'root'
-                      ? 'Root Directory'
-                      : folderPathMap.get(selectedFolder) ?? 'Folder'}
-                </span>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <span className="font-mono text-[11px] text-[var(--ink-muted)]">
-                  {visibleNotes.length}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleCreateNoteInFolder(targetCreateFolderId)}
-                  className="inline-flex h-7 items-center gap-1 border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-2 font-mono text-[11px] text-[var(--on-accent)] md:hidden"
-                >
-                  <FilePlus className="h-3 w-3 stroke-[1.5]" />
-                  <span>New</span>
-                </button>
-              </div>
-            </div>
-
-            <div
-              className={`${
-                mobileView === 'list' ? 'block' : 'hidden md:block'
-              } min-h-0 flex-1 overflow-y-auto divide-y divide-[var(--border-hairline)]`}
-            >
-              {visibleNotes.length === 0 ? (
-                <div className="px-4 py-8 text-center">
-                  <p className="font-serif text-sm text-[var(--ink-primary)]">
-                    No notes in this folder.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => handleCreateNoteInFolder(targetCreateFolderId)}
-                    className="mt-3 inline-flex h-8 items-center gap-1.5 border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-3 font-mono text-xs text-[var(--on-accent)] hover:opacity-90"
-                  >
-                    <FilePlus className="h-3.5 w-3.5 stroke-[1.5]" />
-                    <span>New Note Here</span>
-                  </button>
-                </div>
-              ) : (
-                <>
-                  {visibleNotes.slice(0, visibleLimit).map((note) => {
-                    const isSelected = activeNote?.id === note.id;
-                    const folderLabel = note.folder_id
-                      ? folderPathMap.get(note.folder_id) ?? null
-                      : null;
-                    return (
-                      <button
-                        key={note.id}
-                        type="button"
-                        onClick={() => openNoteTab(note.id)}
-                        className={`block w-full px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent-sage)] ${
-                          isSelected
-                            ? 'bg-[var(--bg-surface)] border-l-2 border-l-[var(--accent-sage)]'
-                            : 'hover:bg-[var(--bg-surface)]'
-                        }`}
-                      >
-                        <p className="truncate font-serif text-sm font-medium text-[var(--ink-primary)]">
-                          {note.title || 'Untitled note'}
-                        </p>
-                        <p className="mt-0.5 line-clamp-1 font-sans text-xs text-[var(--ink-muted)]">
-                          {note.body || 'Empty note'}
-                        </p>
-                        <div className="mt-1 flex items-center gap-2 font-mono text-[10px] text-[var(--ink-muted)]">
-                          <span>{formatTimestamp(note.updated_at)}</span>
-                          {folderLabel ? (
-                            <span className="inline-flex items-center gap-1 truncate text-[var(--accent-peach)]">
-                              <FolderIcon className="h-2.5 w-2.5 shrink-0 stroke-[1.5]" />
-                              <span className="truncate">{folderLabel}</span>
-                            </span>
-                          ) : null}
-                        </div>
-                      </button>
-                    );
-                  })}
-                  {visibleNotes.length > visibleLimit ? (
-                    <button
-                      type="button"
-                      onClick={() => setVisibleLimit((prev) => prev + 60)}
-                      className="block w-full py-2.5 text-center font-mono text-[11px] text-[var(--accent-sage)] hover:bg-[var(--bg-surface)]"
-                    >
-                      Show 60 more ({visibleNotes.length - visibleLimit}{' '}
-                      remaining)
-                    </button>
-                  ) : null}
-                </>
-              )}
-            </div>
-          </div>
-
-          {showNavigator ? (
-            <ResizeHandle
-              label="Resize Notes navigator"
-              value={explorerWidth}
-              min={160}
-              max={440}
-              direction={navigatorSide === 'right' ? 'grow-left' : 'grow-right'}
-              onChange={onExplorerWidthChange}
-            />
-          ) : null}
-        </>
-      ) : null}
-
-      {/* Desktop VS Code Tabs + Editor + Split HTML Preview + Terminal */}
-      <div
-        onDragOver={(e) => {
-          if (draggingNavPane) e.preventDefault();
-        }}
-        onDrop={() => {
-          if (draggingNavPane) {
-            setDraggingNavPane(false);
-            onNavigatorSideChange?.(
-              navigatorSide === 'left' ? 'right' : 'left'
-            );
-          }
-        }}
-        className="hidden min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/30 md:flex"
-      >
-        {/* VS Code Tab Bar */}
-        <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
-          <div className="flex min-w-0 flex-1 items-center overflow-x-auto">
-            {!showNavigator ? (
-              <button
-                type="button"
-                onClick={onToggleNavigator}
-                title="Show Navigator"
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 border-r border-[var(--border-hairline)] px-2.5 font-mono text-[11px] text-[var(--ink-muted)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]"
-              >
-                <PanelLeft className="h-3.5 w-3.5 stroke-[1.5]" />
-                <span>Navigator</span>
-              </button>
-            ) : null}
-
-            {validOpenNoteTabs.map((noteId) => {
-              const tabNote = notesById.get(noteId);
-              if (!tabNote) return null;
-              const isActive = resolvedActiveTabId === noteId;
-              return (
-                <div
-                  key={noteId}
-                  className={`group flex h-9 max-w-[180px] shrink-0 items-center border-r border-[var(--border-hairline)] ${
-                    isActive
-                      ? 'border-t-2 border-t-[var(--accent-sage)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]'
-                      : 'bg-[var(--bg-surface)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setActiveTabId(noteId)}
-                    className="flex h-full min-w-0 flex-1 items-center gap-1.5 px-3 text-left font-mono text-[11px]"
-                  >
-                    <FileText className="h-3 w-3 shrink-0 stroke-[1.5] text-[var(--accent-peach)]" />
-                    <span className="truncate">
-                      {tabNote.title || 'Untitled'}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => closeNoteTab(noteId)}
-                    aria-label="Close tab"
-                    className="mr-1 inline-flex h-5 w-5 shrink-0 items-center justify-center text-[var(--ink-muted)] opacity-0 hover:text-[var(--ink-primary)] group-hover:opacity-100"
-                  >
-                    <X className="h-3 w-3 stroke-[1.5]" />
-                  </button>
-                </div>
-              );
-            })}
-
-            {htmlPreview && !htmlSplitOpen ? (
-              <div
-                className={`group flex h-9 shrink-0 items-center border-r border-[var(--border-hairline)] ${
-                  resolvedActiveTabId === HTML_TAB_ID
-                    ? 'border-t-2 border-t-[var(--accent-sage)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]'
-                    : 'bg-[var(--bg-surface)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => setActiveTabId(HTML_TAB_ID)}
-                  className="flex h-full items-center gap-1.5 px-3 font-mono text-[11px]"
-                >
-                  <Globe className="h-3 w-3 stroke-[1.5] text-[var(--accent-sage)]" />
-                  <span>{htmlPreview.title}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHtmlSplitOpen(true);
-                    if (activeTabId === HTML_TAB_ID) {
-                      setActiveTabId(validOpenNoteTabs[0] ?? null);
-                    }
-                  }}
-                  title="Split Preview Right"
-                  aria-label="Split Preview Right"
-                  className="inline-flex h-5 w-5 items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                >
-                  <Columns2 className="h-3 w-3 stroke-[1.5]" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHtmlPreview(null);
-                    setHtmlSplitOpen(false);
-                    if (activeTabId === HTML_TAB_ID) {
-                      setActiveTabId(validOpenNoteTabs[0] ?? null);
-                    }
-                  }}
-                  aria-label="Close HTML preview tab"
-                  className="mr-1 inline-flex h-5 w-5 items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                >
-                  <X className="h-3 w-3 stroke-[1.5]" />
-                </button>
-              </div>
-            ) : null}
-
-            {terminalAsTab ? (
-              <div
-                className={`group flex h-9 shrink-0 items-center border-r border-[var(--border-hairline)] ${
-                  resolvedActiveTabId === TERMINAL_TAB_ID
-                    ? 'border-t-2 border-t-[var(--accent-sage)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]'
-                    : 'bg-[var(--bg-surface)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => setActiveTabId(TERMINAL_TAB_ID)}
-                  className="flex h-full items-center gap-1.5 px-3 font-mono text-[11px]"
-                >
-                  <Terminal className="h-3 w-3 stroke-[1.5] text-[var(--accent-sage)]" />
-                  <span>Terminal</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTerminalAsTab(false);
-                    setTerminalVisible(false);
-                    if (activeTabId === TERMINAL_TAB_ID) {
-                      setActiveTabId(validOpenNoteTabs[0] ?? null);
-                    }
-                  }}
-                  aria-label="Close Terminal tab"
-                  className="mr-1 inline-flex h-5 w-5 items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                >
-                  <X className="h-3 w-3 stroke-[1.5]" />
-                </button>
-              </div>
-            ) : null}
-
-            <button
-              type="button"
-              onClick={() => handleCreateNoteInFolder(targetCreateFolderId)}
-              title="New Note tab"
-              aria-label="New Note tab"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center text-[var(--ink-muted)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]"
-            >
-              <Plus className="h-3.5 w-3.5 stroke-[1.5]" />
-            </button>
-          </div>
-        </div>
-
-        {/* Main Editor Area (+ Optional Split HTML Preview) */}
-        <div className="flex min-h-0 flex-1">
-          <div className="flex min-w-0 flex-1 flex-col">
-            <div className="min-h-0 flex-1">
-              {resolvedActiveTabId === TERMINAL_TAB_ID && terminalAsTab ? (
-                <TerminalPanel
-                  output={terminalOutput}
-                  running={terminalRunning}
-                  stdinText={stdinText}
-                  onStdinChange={setStdinText}
-                  onClear={() => setTerminalOutput(null)}
-                  mode="tab"
-                  onToggleMode={() => {
-                    setTerminalAsTab(false);
-                    setTerminalVisible(true);
-                    setActiveTabId(validOpenNoteTabs[0] ?? null);
-                  }}
-                />
-              ) : resolvedActiveTabId === HTML_TAB_ID &&
-                htmlPreview &&
-                !htmlSplitOpen ? (
-                <div className="flex h-full flex-col">
-                  <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 font-mono text-[11px]">
-                    <span className="text-[var(--ink-primary)]">
-                      {htmlPreview.title}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setHtmlSplitOpen(true);
-                        setActiveTabId(validOpenNoteTabs[0] ?? null);
-                      }}
-                      className="inline-flex h-7 items-center gap-1 border border-transparent px-2 text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]"
-                    >
-                      <Columns2 className="h-3.5 w-3.5 stroke-[1.5]" />
-                      <span>Split Right</span>
-                    </button>
-                  </div>
-                  <iframe
-                    sandbox="allow-scripts"
-                    srcDoc={htmlPreview.srcDoc}
-                    title={htmlPreview.title}
-                    className="min-h-0 w-full flex-1 border-0 bg-[#F6F2E9]"
-                  />
-                </div>
-              ) : activeNote ? (
-                <NoteEditor
-                  key={activeNote.id}
-                  note={activeNote}
-                  userId={userId}
-                  folders={noteFolders}
-                  stdinText={stdinText}
-                  autoSave={autoSave}
-                  showLineNumbers={showLineNumbers}
-                  wordWrap={wordWrap}
-                  tabSize={tabSize}
-                  enableAutocomplete={enableAutocomplete}
-                  onUpdate={onUpdateNote}
-                  onDelete={(target) => {
-                    onDeleteNote(target);
-                    closeNoteTab(target.id);
-                  }}
-                  onTerminalStart={() => {
-                    setTerminalRunning(true);
-                    if (!terminalAsTab) setTerminalVisible(true);
-                  }}
-                  onTerminalResult={(res) => {
-                    setTerminalRunning(false);
-                    setTerminalOutput(res);
-                    if (!terminalAsTab) setTerminalVisible(true);
-                  }}
-                  onToggleTerminal={() => {
-                    if (terminalAsTab) {
-                      setActiveTabId(TERMINAL_TAB_ID);
-                    } else {
-                      setTerminalVisible((prev) => !prev);
-                    }
-                  }}
-                  onOpenHtmlPreview={(preview) => {
-                    setHtmlPreview(preview);
-                    if (!htmlSplitOpen) {
-                      setActiveTabId(HTML_TAB_ID);
-                    }
-                  }}
-                />
-              ) : (
-                <div className="flex h-full flex-col items-center justify-center p-6 text-center">
-                  <FileText className="h-8 w-8 stroke-[1.25] text-[var(--ink-muted)]" />
-                  <p className="mt-3 font-serif text-lg text-[var(--ink-primary)]">
-                    Select a note or create a new one
-                  </p>
-                  <p className="mt-1 font-mono text-xs text-[var(--ink-muted)]">
-                    Open multiple tabs, run C/C++/Python in Terminal, or preview HTML/CSS side-by-side.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleCreateNoteInFolder(targetCreateFolderId)
-                    }
-                    className="mt-4 inline-flex h-9 items-center gap-1.5 border border-[var(--accent-sage)] bg-[var(--accent-sage)] px-3.5 text-xs font-medium text-[var(--on-accent)] hover:opacity-90"
-                  >
-                    <FilePlus className="h-4 w-4 stroke-[1.5]" />
-                    <span>Start Writing a Note</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Docked Terminal Below Code */}
-            {terminalVisible && !terminalAsTab ? (
-              <>
-                <div
-                  role="separator"
-                  aria-label="Resize terminal height"
-                  onPointerDown={handleTerminalDrag}
-                  className="h-[6px] -my-[3px] shrink-0 cursor-row-resize border-t border-[var(--border-hairline)] hover:bg-[var(--accent-sage)]/40"
-                />
-                <div
-                  style={{ height: `${terminalHeight}px` }}
-                  className="shrink-0 border-t border-[var(--border-hairline)]"
-                >
-                  <TerminalPanel
-                    output={terminalOutput}
-                    running={terminalRunning}
-                    stdinText={stdinText}
-                    onStdinChange={setStdinText}
-                    onClear={() => setTerminalOutput(null)}
-                    mode="docked"
-                    onToggleMode={() => {
-                      setTerminalAsTab(true);
-                      setTerminalVisible(false);
-                      setActiveTabId(TERMINAL_TAB_ID);
-                    }}
-                    onClose={() => setTerminalVisible(false)}
-                  />
-                </div>
-              </>
-            ) : null}
-          </div>
-
-          {/* Split HTML/CSS Preview Pane (VS Code Open to the Side) */}
-          {htmlPreview && htmlSplitOpen ? (
-            <>
-              <ResizeHandle
-                label="Resize HTML preview pane"
-                value={htmlSplitWidth}
-                min={240}
-                max={680}
-                direction="grow-left"
-                onChange={onHtmlSplitWidthChange}
-              />
-              <div
-                style={{ width: `${htmlSplitWidth}px` }}
-                className="flex shrink-0 flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
-              >
-                <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 font-mono text-[11px]">
-                  <span className="inline-flex items-center gap-1.5 text-[var(--ink-primary)]">
-                    <Globe className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-sage)]" />
-                    <span>{htmlPreview.title}</span>
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setHtmlSplitOpen(false);
-                        setActiveTabId(HTML_TAB_ID);
-                      }}
-                      className="border border-transparent px-2 py-0.5 text-[10px] text-[var(--ink-muted)] hover:border-[var(--border-hairline)] hover:text-[var(--ink-primary)]"
-                    >
-                      As Tab
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setHtmlPreview(null);
-                        setHtmlSplitOpen(false);
-                      }}
-                      aria-label="Close split preview"
-                      className="inline-flex h-6 w-6 items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                    >
-                      <X className="h-3.5 w-3.5 stroke-[1.5]" />
-                    </button>
-                  </div>
-                </div>
-                <iframe
-                  sandbox="allow-scripts"
-                  srcDoc={htmlPreview.srcDoc}
-                  title={htmlPreview.title}
-                  className="min-h-0 w-full flex-1 border-0 bg-[#F6F2E9]"
-                />
-              </div>
-            </>
-          ) : null}
-        </div>
-      </div>
-
-      {/* Mobile Full-Height Windowed Note Editor / Terminal / Preview */}
-      {mobileSheetOpen && activeNote ? (
-        <div className="fixed inset-0 z-40 flex flex-col bg-[var(--bg-canvas)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:hidden">
-          {terminalVisible || htmlPreview ? (
-            <div className="flex shrink-0 items-center border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2">
-              <button
-                type="button"
-                onClick={() => setMobileEditorTab('note')}
-                className={`px-3 py-2 font-mono text-xs transition-colors ${
-                  mobileEditorTab === 'note'
-                    ? 'border-b-2 border-[var(--accent-sage)] text-[var(--ink-primary)]'
-                    : 'text-[var(--ink-muted)]'
-                }`}
-              >
-                Note
-              </button>
-              {terminalVisible ? (
-                <button
-                  type="button"
-                  onClick={() => setMobileEditorTab('terminal')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 font-mono text-xs transition-colors ${
-                    mobileEditorTab === 'terminal'
-                      ? 'border-b-2 border-[var(--accent-sage)] text-[var(--ink-primary)]'
-                      : 'text-[var(--ink-muted)]'
-                  }`}
-                >
-                  <Terminal className="h-3 w-3 stroke-[1.5]" />
-                  <span>{terminalRunning ? 'Running...' : 'Terminal'}</span>
-                </button>
-              ) : null}
-              {htmlPreview ? (
-                <button
-                  type="button"
-                  onClick={() => setMobileEditorTab('preview')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 font-mono text-xs transition-colors ${
-                    mobileEditorTab === 'preview'
-                      ? 'border-b-2 border-[var(--accent-sage)] text-[var(--ink-primary)]'
-                      : 'text-[var(--ink-muted)]'
-                  }`}
-                >
-                  <Globe className="h-3 w-3 stroke-[1.5]" />
-                  <span>Preview</span>
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-
-          {mobileEditorTab === 'terminal' && terminalVisible ? (
-            <div className="min-h-0 flex-1">
-              <TerminalPanel
-                output={terminalOutput}
-                running={terminalRunning}
-                stdinText={stdinText}
-                onStdinChange={setStdinText}
-                onClear={() => setTerminalOutput(null)}
-                mode="tab"
-                onToggleMode={() => setMobileEditorTab('note')}
-                onClose={() => {
-                  setTerminalVisible(false);
-                  setMobileEditorTab('note');
-                }}
-              />
-            </div>
-          ) : mobileEditorTab === 'preview' && htmlPreview ? (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-xs">
-                <span className="truncate text-[var(--ink-primary)]">
-                  {htmlPreview.title}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHtmlPreview(null);
-                    setMobileEditorTab('note');
-                  }}
-                  className="inline-flex h-7 items-center gap-1 border border-[var(--border-hairline)] px-2 text-[11px] text-[var(--ink-muted)]"
-                >
-                  <X className="h-3 w-3 stroke-[1.5]" />
-                  <span>Close</span>
-                </button>
-              </div>
-              <iframe
-                title={htmlPreview.title}
-                sandbox="allow-scripts"
-                srcDoc={htmlPreview.srcDoc}
-                className="min-h-0 flex-1 w-full bg-white"
-              />
-            </div>
-          ) : (
-            <div className="min-h-0 flex-1">
-              <NoteEditor
-                key={activeNote.id}
-                note={activeNote}
-                userId={userId}
-                folders={noteFolders}
-                stdinText={stdinText}
-                autoSave={autoSave}
-                showLineNumbers={showLineNumbers}
-                wordWrap={wordWrap}
-                tabSize={tabSize}
-                enableAutocomplete={enableAutocomplete}
-                onUpdate={onUpdateNote}
-                onDelete={(target) => {
-                  onDeleteNote(target);
-                  setMobileSheetOpen(false);
-                  closeNoteTab(target.id);
-                }}
-                onBackMobile={() => {
-                  setMobileSheetOpen(false);
-                  setMobileEditorTab('note');
-                }}
-                onOpenHtmlPreview={(payload) => {
-                  setHtmlPreview(payload);
-                  setMobileEditorTab('preview');
-                }}
-                onTerminalStart={() => {
-                  setTerminalRunning(true);
-                  setTerminalVisible(true);
-                  setMobileEditorTab('terminal');
-                }}
-                onTerminalResult={(res) => {
-                  setTerminalRunning(false);
-                  setTerminalOutput(res);
-                  setTerminalVisible(true);
-                  setMobileEditorTab('terminal');
-                }}
-                onToggleTerminal={() => {
-                  setTerminalVisible((prev) => {
-                    const next = !prev;
-                    setMobileEditorTab(next ? 'terminal' : 'note');
-                    return next;
-                  });
-                }}
-              />
-            </div>
-          )}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-```
-
-### `src/components/note-editor.tsx`
-
-```tsx
-'use client';
-
-import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowLeft,
-  Code2,
-  Columns2,
-  Eye,
-  Folder as FolderIcon,
-  History,
-  Pencil,
-  RotateCcw,
-  Save,
-  Terminal,
-  Trash2,
-  X,
-} from 'lucide-react';
-import {
-  NoteBodyPreview,
-  type HtmlPreviewPayload,
-} from '@/components/code-block-renderer';
-import { CustomSelect } from '@/components/custom-select';
-import { NoteAttachmentsStrip } from '@/components/note-attachments';
-import type { TerminalOutputPayload } from '@/components/terminal-panel';
-import { apiUrl } from '@/lib/api/base-url';
-import {
-  deleteNoteAttachment,
-  savePastedImageLocally,
-} from '@/lib/attachments/image-sync';
-import type { CodeDiagnostic } from '@/lib/code/diagnostics';
-import {
-  listNoteSnapshots,
-  saveNoteSnapshot,
-  type NoteSnapshot,
-} from '@/lib/db/note-history';
-import { formatTimestamp } from '@/lib/items/constants';
-import { getFolderOptions } from '@/lib/items/folders';
-import { useAnimatedPresence } from '@/lib/ui/use-animated-presence';
-import type { Folder, Item } from '@/lib/types/item';
-
-const AUTOCOMPLETE_WORDS = [
-  '#include <iostream>',
-  '#include <vector>',
-  '#include <algorithm>',
-  'using namespace std;',
-  'int main()',
-  'std::vector',
-  'std::cout',
-  'std::cin',
-  'return 0;',
-  'def ',
-  'print(',
-  'import ',
-  'for ',
-  'while ',
-  'if ',
-  'else ',
-  'function ',
-  'const ',
-  'console.log(',
-];
-
-type EditorPaneMode = 'edit' | 'split' | 'preview';
-
-interface NoteEditorProps {
-  note: Item;
-  userId: string | null;
-  folders: Folder[];
-  stdinText: string;
-  onUpdate: (
-    id: string,
-    patch: Partial<Pick<Item, 'title' | 'body' | 'folder_id' | 'attachments'>>
-  ) => void;
-  onDelete: (note: Item) => void;
-  onBackMobile?: () => void;
-  onTerminalStart?: () => void;
-  onTerminalResult?: (res: TerminalOutputPayload) => void;
-  onToggleTerminal?: () => void;
-  onOpenHtmlPreview?: (preview: HtmlPreviewPayload) => void;
-  autoSave?: boolean;
-  showLineNumbers?: boolean;
-  wordWrap?: boolean;
-  tabSize?: 2 | 4;
-  enableAutocomplete?: boolean;
-}
-
-export function NoteEditor({
-  note,
-  userId,
-  folders,
-  stdinText,
-  onUpdate,
-  onDelete,
-  onBackMobile,
-  onTerminalStart,
-  onTerminalResult,
-  onToggleTerminal,
-  onOpenHtmlPreview,
-  autoSave = true,
-  showLineNumbers = true,
-  wordWrap = true,
-  tabSize = 2,
-  enableAutocomplete = true,
-}: NoteEditorProps) {
-  const [paneMode, setPaneMode] = useState<EditorPaneMode>('split');
-  const [codeLang, setCodeLang] = useState('cpp');
-  const [pastingImage, setPastingImage] = useState(false);
-  const [editWidthPct, setEditWidthPct] = useState(50);
-  const [manualDraft, setManualDraft] = useState<{
-    baseBody: string;
-    value: string;
-  } | null>(null);
-  const [activeLine, setActiveLine] = useState(1);
-  const [breakpoints, setBreakpoints] = useState<Set<number>>(new Set());
-  const [diagnostics, setDiagnostics] = useState<CodeDiagnostic[]>([]);
-  const [acSuggestions, setAcSuggestions] = useState<string[]>([]);
-  const [acPrefixLen, setAcPrefixLen] = useState(0);
-  const [acIndex, setAcIndex] = useState(0);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [snapshots, setSnapshots] = useState<NoteSnapshot[]>(() =>
-    listNoteSnapshots(note.id)
-  );
-  const historyPresence = useAnimatedPresence(historyOpen, 260);
-  const splitContainerRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const gutterRef = useRef<HTMLDivElement>(null);
-  const squiggleRef = useRef<HTMLDivElement>(null);
-
-  const hasPendingManualEdit =
-    !autoSave &&
-    manualDraft !== null &&
-    manualDraft.baseBody === note.body &&
-    manualDraft.value !== note.body;
-  const displayedBody = hasPendingManualEdit ? manualDraft.value : note.body;
-  const isDirty = hasPendingManualEdit;
-
-  const lineCount = useMemo(
-    () => Math.max(1, displayedBody.split('\n').length),
-    [displayedBody]
-  );
-
-  function commitBody(nextBody: string) {
-    if (autoSave) {
-      setManualDraft(null);
-      onUpdate(note.id, { body: nextBody });
-    } else {
-      setManualDraft({ baseBody: note.body, value: nextBody });
-    }
-  }
-
-  function saveManualDraft() {
-    if (hasPendingManualEdit && manualDraft) {
-      onUpdate(note.id, { body: manualDraft.value });
-      setSnapshots(saveNoteSnapshot(note.id, note.title, manualDraft.value));
-      setManualDraft(null);
-    }
-  }
-
-  // Debounced syntax diagnostics for red squiggly underlines
-  useEffect(() => {
-    const match = displayedBody.match(/^```([^\n]*)\r?\n([\s\S]*?)^```/m);
-    if (!match || !match[2]?.trim()) {
-      const clearTimer = window.setTimeout(() => setDiagnostics([]), 0);
-      return () => window.clearTimeout(clearTimer);
-    }
-    const lang = (match[1] ?? '').trim();
-    const code = match[2];
-    const startLineOffset =
-      displayedBody.slice(0, match.index ?? 0).split('\n').length + 1;
-
-    const timer = window.setTimeout(() => {
-      void fetch(apiUrl('/api/code/check'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ language: lang, code }),
-      })
-        .then((r) => r.json())
-        .then((data: { diagnostics?: CodeDiagnostic[] }) => {
-          const mapped = (data.diagnostics ?? []).map((d) => ({
-            ...d,
-            line: d.line ? d.line + startLineOffset - 1 : undefined,
-          }));
-          setDiagnostics(mapped);
-        })
-        .catch(() => {
-          // ignore background check errors
-        });
-    }, 700);
-
-    return () => window.clearTimeout(timer);
-  }, [displayedBody]);
-
-  const diagByLine = useMemo(() => {
-    const map = new Map<number, CodeDiagnostic>();
-    for (const d of diagnostics) {
-      if (d.line && !map.has(d.line)) {
-        map.set(d.line, d);
-      }
-    }
-    return map;
-  }, [diagnostics]);
-
-  function refreshAutocomplete(el: HTMLTextAreaElement, text: string) {
-    if (!enableAutocomplete) {
-      setAcSuggestions([]);
-      return;
-    }
-    const pos = el.selectionStart ?? 0;
-    const before = text.slice(0, pos);
-    const wordMatch = before.match(/([#a-zA-Z_][a-zA-Z0-9_:<>.]{1,})$/);
-    if (!wordMatch) {
-      setAcSuggestions([]);
-      return;
-    }
-    const prefix = wordMatch[1];
-    const lower = prefix.toLowerCase();
-    const docTokens = Array.from(
-      new Set(text.match(/\b[a-zA-Z_][a-zA-Z0-9_]{2,}\b/g) ?? [])
-    );
-    const pool = Array.from(new Set([...AUTOCOMPLETE_WORDS, ...docTokens]));
-    const matches = pool
-      .filter(
-        (cand) =>
-          cand.toLowerCase().startsWith(lower) &&
-          cand.toLowerCase() !== lower
-      )
-      .slice(0, 6);
-
-    setAcPrefixLen(prefix.length);
-    setAcIndex(0);
-    setAcSuggestions(matches);
-  }
-
-  function applyAutocomplete(suggestion: string) {
-    const el = textareaRef.current;
-    if (!el) return;
-    const pos = el.selectionStart ?? 0;
-    const start = Math.max(0, pos - acPrefixLen);
-    const nextBody =
-      displayedBody.slice(0, start) + suggestion + displayedBody.slice(pos);
-    commitBody(nextBody);
-    setAcSuggestions([]);
-    const nextPos = start + suggestion.length;
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(nextPos, nextPos);
-      updateCursorLine(el);
-    });
-  }
-
-  function updateCursorLine(el: HTMLTextAreaElement) {
-    const pos = el.selectionStart ?? 0;
-    const lineNum = el.value.slice(0, pos).split('\n').length;
-    setActiveLine(lineNum);
-  }
-
-  const folderOptions = useMemo(
-    () => getFolderOptions(folders, 'notes'),
-    [folders]
-  );
-
-  async function handlePaste(e: React.ClipboardEvent<HTMLElement>) {
-    const clipItems = Array.from(e.clipboardData?.items ?? []);
-    const imageItem = clipItems.find((ci) => ci.type.startsWith('image/'));
-    if (!imageItem) return;
-
-    const file = imageItem.getAsFile();
-    if (!file) return;
-
-    e.preventDefault();
-    setPastingImage(true);
-    try {
-      const attachment = await savePastedImageLocally(note.id, file, userId);
-      const nextAttachments = [...(note.attachments ?? []), attachment];
-      onUpdate(note.id, { attachments: nextAttachments });
-    } finally {
-      setPastingImage(false);
-    }
-  }
-
-  async function handleRemoveAttachment(attachmentId: string) {
-    const remaining = await deleteNoteAttachment(note, attachmentId);
-    onUpdate(note.id, { attachments: remaining });
-  }
-
-  function insertCodeBlock() {
-    const el = textareaRef.current;
-    const fenceOpen = `\`\`\`${codeLang}`;
-    const snippet = `${fenceOpen}\n\n\`\`\``;
-
-    if (!el) {
-      const nextBody = note.body ? `${note.body}\n\n${snippet}` : snippet;
-      onUpdate(note.id, { body: nextBody });
-      return;
-    }
-
-    const start = el.selectionStart ?? note.body.length;
-    const end = el.selectionEnd ?? note.body.length;
-    const selected = note.body.slice(start, end);
-
-    const prefix = start > 0 && note.body[start - 1] !== '\n' ? '\n\n' : '';
-    const suffix =
-      end < note.body.length && note.body[end] !== '\n' ? '\n\n' : '';
-
-    const block = selected
-      ? `${prefix}${fenceOpen}\n${selected}\n\`\`\`${suffix}`
-      : `${prefix}${fenceOpen}\n\n\`\`\`${suffix}`;
-
-    const nextBody =
-      note.body.slice(0, start) + block + note.body.slice(end);
-    onUpdate(note.id, { body: nextBody });
-
-    const cursorPos = selected
-      ? start + block.length
-      : start + prefix.length + `${fenceOpen}\n`.length;
-
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(cursorPos, cursorPos);
-    });
-  }
-
-  function handleSplitDrag(e: React.PointerEvent<HTMLDivElement>) {
-    e.preventDefault();
-    const container = splitContainerRef.current;
-    if (!container) return;
-
-    function onMove(ev: PointerEvent) {
-      if (!container) return;
-      const rect = container.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const pct = ((ev.clientX - rect.left) / rect.width) * 100;
-      setEditWidthPct(Math.min(78, Math.max(22, Math.round(pct))));
-    }
-
-    function onUp() {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    }
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  }
-
-  return (
-    <div
-      onPaste={(e) => void handlePaste(e)}
-      className="flex h-full min-h-0 flex-col bg-[var(--bg-canvas)]"
-    >
-      {/* Toolbar Ribbon */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/60 px-3.5 py-2">
-        <div className="flex min-w-0 items-center gap-2">
-          {onBackMobile ? (
-            <button
-              type="button"
-              onClick={onBackMobile}
-              aria-label="Back to notes list"
-              className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-mono text-xs text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-canvas)] md:hidden"
-            >
-              <ArrowLeft className="h-3.5 w-3.5 stroke-[1.5]" />
-              <span>Notes</span>
-            </button>
-          ) : null}
-
-          <div className="flex items-center gap-1.5 rounded-md bg-[var(--bg-canvas)]/75 px-2.5 py-1 transition-colors hover:bg-[var(--bg-canvas)]">
-            <FolderIcon className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--accent-peach)]" />
-            <CustomSelect
-              ariaLabel="Note folder"
-              value={note.folder_id ?? ''}
-              onChange={(val) =>
-                onUpdate(note.id, {
-                  folder_id: val ? val : null,
-                })
-              }
-              options={[
-                { value: '', label: 'Root Directory' },
-                ...folderOptions.map((opt) => ({
-                  value: opt.id,
-                  label: opt.path,
-                })),
-              ]}
-              className="max-w-[180px]"
-              menuMinWidth={200}
-            />
-          </div>
-
-          <span className="hidden font-mono text-[10px] text-[var(--ink-muted)] sm:inline">
-            {pastingImage
-              ? 'Compressing image...'
-              : formatTimestamp(note.updated_at)}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="flex items-center rounded-md bg-[var(--bg-canvas)]/75 px-1 py-0.5 transition-colors hover:bg-[var(--bg-canvas)]">
-            <CustomSelect
-              ariaLabel="Code block language"
-              value={codeLang}
-              onChange={setCodeLang}
-              options={[
-                { value: 'cpp', label: 'C++' },
-                { value: 'c', label: 'C' },
-                { value: 'python', label: 'Python' },
-                { value: 'html', label: 'HTML' },
-                { value: 'css', label: 'CSS' },
-                { value: 'js', label: 'JS' },
-              ]}
-              className="h-7 pl-2 pr-1 text-[var(--ink-muted)]"
-              menuMinWidth={110}
-            />
-            <button
-              type="button"
-              onClick={insertCodeBlock}
-              className="inline-flex h-7 items-center gap-1 rounded-md px-2.5 font-mono text-[11px] text-[var(--ink-primary)] transition-colors hover:text-[var(--accent-sage)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-sage)]"
-            >
-              <Code2 className="h-3.5 w-3.5 stroke-[1.5] text-[var(--accent-peach)]" />
-              <span>Code</span>
-            </button>
-          </div>
-
-          {onToggleTerminal ? (
-            <button
-              type="button"
-              onClick={onToggleTerminal}
-              title="Toggle Terminal"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--bg-canvas)]/75 px-3 font-mono text-[11px] text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]"
-            >
-              <Terminal className="h-3.5 w-3.5 stroke-[1.5]" />
-              <span className="hidden sm:inline">Terminal</span>
-            </button>
-          ) : null}
-
-          <div className="flex items-center rounded-md bg-[var(--bg-canvas)]/80 p-0.5 border border-[var(--border-hairline)]/60">
-            {(
-              [
-                { mode: 'edit' as EditorPaneMode, label: 'Edit', icon: Pencil },
-                {
-                  mode: 'split' as EditorPaneMode,
-                  label: 'Split',
-                  icon: Columns2,
-                },
-                {
-                  mode: 'preview' as EditorPaneMode,
-                  label: 'Preview',
-                  icon: Eye,
-                },
-              ] as const
-            ).map((tab) => {
-              const Icon = tab.icon;
-              const active = paneMode === tab.mode;
-              return (
-                <button
-                  key={tab.mode}
-                  type="button"
-                  onClick={() => setPaneMode(tab.mode)}
-                  className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 font-mono text-[11px] transition-all duration-200 ${
-                    tab.mode === 'split' ? 'hidden lg:inline-flex' : ''
-                  } ${
-                    active
-                      ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
-                      : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                  }`}
-                >
-                  <Icon className="h-3 w-3 stroke-[1.5]" />
-                  <span className="hidden sm:inline">{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {!autoSave ? (
-            <button
-              type="button"
-              onClick={saveManualDraft}
-              disabled={!isDirty}
-              title="Save note (Cmd+S)"
-              className={`inline-flex h-8 items-center gap-1 rounded-md border px-3 font-mono text-[11px] transition-colors ${
-                isDirty
-                  ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
-                  : 'border-transparent text-[var(--ink-muted)] opacity-60'
-              }`}
-            >
-              <Save className="h-3.5 w-3.5 stroke-[1.5]" />
-              <span>{isDirty ? 'Save' : 'Saved'}</span>
-            </button>
-          ) : null}
-
-          <button
-            type="button"
-            onClick={() => {
-              const updated = saveNoteSnapshot(note.id, note.title, displayedBody);
-              setSnapshots(updated);
-              setHistoryOpen((prev) => !prev);
-            }}
-            title="Note Version History"
-            aria-label="Note Version History"
-            className={`inline-flex h-8 items-center gap-1 rounded-md px-2.5 font-mono text-[11px] transition-colors ${
-              historyOpen
-                ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
-                : 'bg-[var(--bg-canvas)]/75 text-[var(--ink-muted)] hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]'
-            }`}
-          >
-            <History className="h-3.5 w-3.5 stroke-[1.5]" />
-            <span className="hidden sm:inline">History</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onDelete(note)}
-            aria-label="Delete note"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--accent-terracotta)]"
-          >
-            <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
-          </button>
-        </div>
-      </div>
-
-      {/* Note Title */}
-      <div className="border-b border-[var(--border-hairline)] px-4 py-3">
-        <input
-          type="text"
-          value={note.title}
-          onChange={(e) => onUpdate(note.id, { title: e.target.value })}
-          placeholder="Untitled note..."
-          aria-label="Note title"
-          className="w-full bg-transparent font-serif text-2xl font-medium tracking-tight text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none"
-        />
-      </div>
-
-      {/* Cmd+V Offline-Cached Image Attachments */}
-      <NoteAttachmentsStrip
-        attachments={note.attachments ?? []}
-        onRemove={(id) => void handleRemoveAttachment(id)}
-      />
-
-      {/* Editor / Split / Preview Body with Resizable Divider */}
-      <div ref={splitContainerRef} className="relative flex min-h-0 flex-1">
-        {paneMode === 'edit' || paneMode === 'split' ? (
-          <div
-            style={
-              paneMode === 'split'
-                ? { width: `${editWidthPct}%` }
-                : undefined
-            }
-            className={`relative flex min-h-0 flex-row ${
-              paneMode === 'split'
-                ? 'w-full lg:w-auto lg:shrink-0 lg:border-r lg:border-[var(--border-hairline)]'
-                : 'flex-1'
-            }`}
-          >
-            {showLineNumbers ? (
-              <div
-                ref={gutterRef}
-                className="w-12 shrink-0 select-none overflow-hidden border-r border-[var(--border-hairline)] bg-[var(--bg-surface)]/50 py-4 pr-1.5 text-right font-mono text-[13px] leading-relaxed text-[var(--ink-muted)]"
-              >
-                {Array.from({ length: lineCount }, (_, idx) => {
-                  const num = idx + 1;
-                  const isCurrent = num === activeLine;
-                  const hasBp = breakpoints.has(num);
-                  const diag = diagByLine.get(num);
-                  return (
-                    <button
-                      key={num}
-                      type="button"
-                      onClick={() => {
-                        setBreakpoints((prev) => {
-                          const next = new Set(prev);
-                          if (next.has(num)) next.delete(num);
-                          else next.add(num);
-                          return next;
-                        });
-                      }}
-                      title={
-                        diag?.message ??
-                        (hasBp
-                          ? `Remove breakpoint on line ${num}`
-                          : `Add breakpoint on line ${num}`)
-                      }
-                      className={`flex w-full items-center justify-end gap-1 ${
-                        diag
-                          ? 'font-medium text-[var(--accent-terracotta)] underline decoration-wavy'
-                          : isCurrent
-                            ? 'font-medium text-[var(--accent-sage)]'
-                            : 'opacity-70 hover:opacity-100'
-                      }`}
-                    >
-                      {hasBp ? (
-                        <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-[var(--accent-terracotta)]" />
-                      ) : null}
-                      <span>{num}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-
-            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-              {/* Scroll-synced transparent backdrop for red squiggly error lines */}
-              <div
-                ref={squiggleRef}
-                aria-hidden="true"
-                className={`pointer-events-none absolute inset-0 overflow-hidden p-4 font-mono text-[13px] leading-relaxed text-transparent ${
-                  wordWrap ? 'whitespace-pre-wrap' : 'whitespace-pre'
-                }`}
-              >
-                {displayedBody.split('\n').map((lineText, idx) => {
-                  const diag = diagByLine.get(idx + 1);
-                  return (
-                    <div
-                      key={idx}
-                      className={
-                        diag
-                          ? 'underline decoration-[#C1633C] decoration-wavy decoration-1 underline-offset-2'
-                          : ''
-                      }
-                    >
-                      {lineText || ' '}
-                    </div>
-                  );
-                })}
-              </div>
-
-              <textarea
-                ref={textareaRef}
-                value={displayedBody}
-                wrap={wordWrap ? 'soft' : 'off'}
-                onScroll={(e) => {
-                  if (gutterRef.current) {
-                    gutterRef.current.scrollTop = e.currentTarget.scrollTop;
-                  }
-                  if (squiggleRef.current) {
-                    squiggleRef.current.scrollTop = e.currentTarget.scrollTop;
-                    squiggleRef.current.scrollLeft = e.currentTarget.scrollLeft;
-                  }
-                }}
-                onClick={(e) => {
-                  updateCursorLine(e.currentTarget);
-                  setAcSuggestions([]);
-                }}
-                onKeyUp={(e) => updateCursorLine(e.currentTarget)}
-                onSelect={(e) => updateCursorLine(e.currentTarget)}
-                onChange={(e) => {
-                  commitBody(e.target.value);
-                  updateCursorLine(e.currentTarget);
-                  refreshAutocomplete(e.currentTarget, e.target.value);
-                }}
-                onKeyDown={(e) => {
-                  if (acSuggestions.length > 0) {
-                    if (e.key === 'ArrowDown') {
-                      e.preventDefault();
-                      setAcIndex((prev) => (prev + 1) % acSuggestions.length);
-                      return;
-                    }
-                    if (e.key === 'ArrowUp') {
-                      e.preventDefault();
-                      setAcIndex(
-                        (prev) =>
-                          (prev - 1 + acSuggestions.length) %
-                          acSuggestions.length
-                      );
-                      return;
-                    }
-                    if (e.key === 'Enter' || e.key === 'Tab') {
-                      e.preventDefault();
-                      applyAutocomplete(
-                        acSuggestions[acIndex] ?? acSuggestions[0]
-                      );
-                      return;
-                    }
-                    if (e.key === 'Escape') {
-                      e.preventDefault();
-                      setAcSuggestions([]);
-                      return;
-                    }
-                  }
-                  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === ' ') {
-                    e.preventDefault();
-                    refreshAutocomplete(e.currentTarget, displayedBody);
-                    return;
-                  }
-                  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-                    e.preventDefault();
-                    saveManualDraft();
-                    return;
-                  }
-                  if (e.key === 'Tab') {
-                    e.preventDefault();
-                    const el = e.currentTarget;
-                    const start = el.selectionStart;
-                    const end = el.selectionEnd;
-                    const indent = ' '.repeat(tabSize);
-                    const nextBody =
-                      displayedBody.slice(0, start) +
-                      indent +
-                      displayedBody.slice(end);
-                    commitBody(nextBody);
-                    requestAnimationFrame(() => {
-                      el.setSelectionRange(start + tabSize, start + tabSize);
-                      updateCursorLine(el);
-                    });
-                  }
-                }}
-                placeholder="Write notes in plain text or Markdown. Use Code for runnable snippets, or Cmd+V to paste screenshots..."
-                aria-label="Note body"
-                className={`relative z-10 min-h-0 min-w-0 flex-1 resize-none bg-transparent p-4 font-mono text-[13px] leading-relaxed text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none ${
-                  wordWrap ? 'whitespace-pre-wrap' : 'whitespace-pre overflow-x-auto'
-                }`}
-              />
-
-              {/* Toggleable Autocomplete Popup */}
-              {acSuggestions.length > 0 ? (
-                <div className="pos-pop-in absolute bottom-8 left-3 z-30 w-64 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-1 font-mono text-[11px]">
-                  {acSuggestions.map((s, idx) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        applyAutocomplete(s);
-                      }}
-                      className={`block w-full truncate rounded-lg px-2.5 py-1 text-left transition-colors ${
-                        idx === acIndex
-                          ? 'bg-[var(--accent-sage)] text-[var(--on-accent)]'
-                          : 'text-[var(--ink-primary)] hover:bg-[var(--bg-surface)]'
-                      }`}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-
-              {/* Inline Diagnostic & Status Strip */}
-              {diagnostics.length > 0 ? (
-                <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/70 px-3 py-1 font-mono text-[10px]">
-                  <span className="truncate text-[var(--accent-terracotta)]">
-                    {(diagByLine.get(activeLine) ?? diagnostics[0]).line
-                      ? `L${(diagByLine.get(activeLine) ?? diagnostics[0]).line}: `
-                      : ''}
-                    {(diagByLine.get(activeLine) ?? diagnostics[0]).message}
-                  </span>
-                  <span className="shrink-0 text-[var(--ink-muted)]">
-                    {diagnostics.length} issue{diagnostics.length === 1 ? '' : 's'}
-                  </span>
-                </div>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
-
-        {/* Animated Note Version History Drawer */}
-        {historyPresence.mounted ? (
-          <div
-            className={`absolute top-2 right-2 z-30 w-72 overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] ${
-              historyPresence.closing ? 'pos-pop-out' : 'pos-pop-in'
-            }`}
-          >
-            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-[11px]">
-              <span className="text-[var(--ink-primary)]">Version History</span>
-              <button
-                type="button"
-                onClick={() => setHistoryOpen(false)}
-                aria-label="Close history"
-                className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-              >
-                <X className="h-3.5 w-3.5 stroke-[1.5]" />
-              </button>
-            </div>
-            <div className="max-h-64 divide-y divide-[var(--border-hairline)] overflow-y-auto p-1.5 font-mono text-[11px]">
-              {snapshots.length === 0 ? (
-                <p className="p-2 text-[var(--ink-muted)]">No snapshots yet.</p>
-              ) : (
-                snapshots.map((snap) => (
-                  <div
-                    key={snap.id}
-                    className="flex items-center justify-between gap-2 rounded-lg p-2 hover:bg-[var(--bg-surface)]"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-[var(--ink-primary)]">
-                        {snap.title || 'Untitled'}
-                      </p>
-                      <p className="text-[10px] text-[var(--ink-muted)]">
-                        {formatTimestamp(snap.savedAt)} · {snap.body.split('\n').length}L
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onUpdate(note.id, {
-                          title: snap.title,
-                          body: snap.body,
-                        });
-                        setManualDraft(null);
-                        setHistoryOpen(false);
-                      }}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--accent-sage)] px-2 py-0.5 text-[10px] text-[var(--accent-sage)] hover:bg-[var(--accent-sage)] hover:text-[var(--on-accent)]"
-                    >
-                      <RotateCcw className="h-2.5 w-2.5 stroke-[1.5]" />
-                      <span>Restore</span>
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        ) : null}
-
-        {paneMode === 'split' ? (
-          <div
-            role="separator"
-            aria-label="Resize edit and preview split"
-            onPointerDown={handleSplitDrag}
-            className="hidden w-[6px] -mx-[3px] shrink-0 cursor-col-resize items-stretch justify-center lg:flex"
-          >
-            <span className="w-[2px] bg-transparent transition-colors hover:bg-[var(--accent-sage)]" />
-          </div>
-        ) : null}
-
-        {paneMode === 'preview' || paneMode === 'split' ? (
-          <div
-            className={`min-h-0 flex-1 overflow-y-auto p-4 ${
-              paneMode === 'split' ? 'hidden lg:block' : ''
-            }`}
-          >
-            <NoteBodyPreview
-              body={displayedBody}
-              stdinText={stdinText}
-              breakpoints={Array.from(breakpoints)}
-              onTerminalStart={onTerminalStart}
-              onTerminalResult={onTerminalResult}
-              onOpenHtmlPreview={onOpenHtmlPreview}
-            />
-          </div>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-```
-
-### `src/components/floating-gemini.tsx`
-
-```tsx
-'use client';
-
-import { useEffect, useRef, useState } from 'react';
-import {
-  Maximize2,
-  Minimize2,
-  RotateCcw,
-  Sparkles,
-  Trash2,
-  X,
-} from 'lucide-react';
-import { CopilotPanel } from '@/components/copilot-panel';
-import { useAnimatedPresence } from '@/lib/ui/use-animated-presence';
-import type { Folder, Item } from '@/lib/types/item';
-
-interface FloatingGeminiProps {
-  items: Item[];
-  folders: Folder[];
-  activeNote: Item | null;
-  onApplyNoteBody: (noteId: string, nextBody: string) => void;
-  hidden: boolean;
-  onHideChange: (hidden: boolean) => void;
-}
-
-const ORB_STORAGE_KEY = 'personal-os:gemini-orb-pos-v1';
-const BOX_SIZE_STORAGE_KEY = 'personal-os:gemini-box-size-v1';
-const ORB_SIZE = 50;
-const MIN_BOX_WIDTH = 300;
-const MIN_BOX_HEIGHT = 320;
-const DEFAULT_BOX_WIDTH = 420;
-const DEFAULT_BOX_HEIGHT = 520;
-
-function getDefaultPos(): { x: number; y: number } {
-  if (typeof window === 'undefined') return { x: 24, y: 24 };
-  return {
-    x: Math.max(16, window.innerWidth - ORB_SIZE - 22),
-    y: Math.max(72, window.innerHeight - ORB_SIZE - 90),
-  };
-}
-
-function clampPos(x: number, y: number): { x: number; y: number } {
-  if (typeof window === 'undefined') return { x, y };
-  return {
-    x: Math.min(Math.max(12, x), Math.max(12, window.innerWidth - ORB_SIZE - 12)),
-    y: Math.min(Math.max(60, y), Math.max(60, window.innerHeight - ORB_SIZE - 16)),
-  };
-}
-
-function clampBoxSize(w: number, h: number): { width: number; height: number } {
-  if (typeof window === 'undefined') {
-    return { width: DEFAULT_BOX_WIDTH, height: DEFAULT_BOX_HEIGHT };
-  }
-  const maxW = Math.max(MIN_BOX_WIDTH, Math.min(780, window.innerWidth - 24));
-  const maxH = Math.max(MIN_BOX_HEIGHT, window.innerHeight - 72);
-  return {
-    width: Math.min(Math.max(MIN_BOX_WIDTH, w), maxW),
-    height: Math.min(Math.max(MIN_BOX_HEIGHT, h), maxH),
-  };
-}
-
-function clampBoxRect(
-  left: number,
-  top: number,
-  width: number,
-  height: number
-): { left: number; top: number; width: number; height: number } {
-  const size = clampBoxSize(width, height);
-  if (typeof window === 'undefined') {
-    return { left, top, ...size };
-  }
-  return {
-    left: Math.min(
-      Math.max(12, left),
-      Math.max(12, window.innerWidth - size.width - 12)
-    ),
-    top: Math.min(
-      Math.max(58, top),
-      Math.max(58, window.innerHeight - size.height - 12)
-    ),
-    ...size,
-  };
-}
-
-export function FloatingGemini({
-  items,
-  folders,
-  activeNote,
-  onApplyNoteBody,
-  hidden,
-  onHideChange,
-}: FloatingGeminiProps) {
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const [boxSize, setBoxSize] = useState<{ width: number; height: number }>({
-    width: DEFAULT_BOX_WIDTH,
-    height: DEFAULT_BOX_HEIGHT,
-  });
-  const [customBoxPos, setCustomBoxPos] = useState<{
-    left: number;
-    top: number;
-  } | null>(null);
-  const [expanded, setExpanded] = useState(false);
-
-  const [dragging, setDragging] = useState(false);
-  const [overTrash, setOverTrash] = useState(false);
-  const [chatOpen, setChatOpen] = useState(false);
-  const chatPresence = useAnimatedPresence(chatOpen && !hidden, 300);
-
-  const trashZoneRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const initTimer = window.setTimeout(() => {
-      try {
-        const saved = window.localStorage.getItem(ORB_STORAGE_KEY);
-        if (saved) {
-          const parsed = JSON.parse(saved) as { x?: number; y?: number };
-          if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
-            setPos(clampPos(parsed.x, parsed.y));
-          } else {
-            setPos(getDefaultPos());
-          }
-        } else {
-          setPos(getDefaultPos());
-        }
-
-        const savedSize = window.localStorage.getItem(BOX_SIZE_STORAGE_KEY);
-        if (savedSize) {
-          const parsedSize = JSON.parse(savedSize) as {
-            width?: number;
-            height?: number;
-          };
-          if (
-            typeof parsedSize.width === 'number' &&
-            typeof parsedSize.height === 'number'
-          ) {
-            setBoxSize(clampBoxSize(parsedSize.width, parsedSize.height));
-          }
-        } else {
-          setBoxSize(clampBoxSize(DEFAULT_BOX_WIDTH, DEFAULT_BOX_HEIGHT));
-        }
-      } catch {
-        setPos(getDefaultPos());
-      }
-    }, 0);
-
-    function onResize() {
-      setPos((prev) => (prev ? clampPos(prev.x, prev.y) : getDefaultPos()));
-      setBoxSize((prev) => clampBoxSize(prev.width, prev.height));
-    }
-    window.addEventListener('resize', onResize);
-    return () => {
-      window.clearTimeout(initTimer);
-      window.removeEventListener('resize', onResize);
-    };
-  }, []);
-
-  function persistBoxSize(next: { width: number; height: number }) {
-    try {
-      window.localStorage.setItem(BOX_SIZE_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
-  }
-
-  function resetPosition() {
-    const def = getDefaultPos();
-    const defSize = clampBoxSize(DEFAULT_BOX_WIDTH, DEFAULT_BOX_HEIGHT);
-    setPos(def);
-    setBoxSize(defSize);
-    setCustomBoxPos(null);
-    setExpanded(false);
-    persistBoxSize(defSize);
-    try {
-      window.localStorage.setItem(ORB_STORAGE_KEY, JSON.stringify(def));
-    } catch {
-      // ignore
-    }
-  }
-
-  function handlePointerDown(e: React.PointerEvent<HTMLButtonElement>) {
-    if (!pos) return;
-    e.preventDefault();
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const origX = pos.x;
-    const origY = pos.y;
-    let moved = false;
-    let latestPos = { x: origX, y: origY };
-    let isOverTrashNow = false;
-
-    setDragging(true);
-
-    function checkTrashOverlap(cx: number, cy: number): boolean {
-      const rect = trashZoneRef.current?.getBoundingClientRect();
-      if (!rect) return false;
-      return (
-        cx >= rect.left - 18 &&
-        cx <= rect.right + 18 &&
-        cy >= rect.top - 18 &&
-        cy <= rect.bottom + 18
-      );
-    }
-
-    function onMove(ev: PointerEvent) {
-      const dx = ev.clientX - startX;
-      const dy = ev.clientY - startY;
-      if (Math.hypot(dx, dy) > 5) {
-        moved = true;
-      }
-      latestPos = clampPos(origX + dx, origY + dy);
-      setPos(latestPos);
-      isOverTrashNow = checkTrashOverlap(ev.clientX, ev.clientY);
-      setOverTrash(isOverTrashNow);
-    }
-
-    function onUp() {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      setDragging(false);
-      setOverTrash(false);
-
-      if (isOverTrashNow) {
-        setChatOpen(false);
-        onHideChange(true);
-        return;
-      }
-
-      if (moved) {
-        setCustomBoxPos(null);
-        try {
-          window.localStorage.setItem(
-            ORB_STORAGE_KEY,
-            JSON.stringify(latestPos)
-          );
-        } catch {
-          // ignore
-        }
-      } else {
-        setChatOpen((prev) => !prev);
-      }
-    }
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  }
-
-  function startBoxDrag(
-    e: React.PointerEvent<HTMLDivElement>,
-    currentRect: { left: number; top: number; width: number; height: number }
-  ) {
-    if ((e.target as HTMLElement).closest('button')) return;
-    e.preventDefault();
-    const startX = e.clientX;
-    const startY = e.clientY;
-
-    function onMove(ev: PointerEvent) {
-      const next = clampBoxRect(
-        currentRect.left + (ev.clientX - startX),
-        currentRect.top + (ev.clientY - startY),
-        currentRect.width,
-        currentRect.height
-      );
-      setCustomBoxPos({ left: next.left, top: next.top });
-    }
-
-    function onUp() {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    }
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  }
-
-  function startBoxResize(
-    e: React.PointerEvent<HTMLDivElement>,
-    edge: 'left' | 'right' | 'top' | 'bottom' | 'top-left' | 'bottom-right',
-    currentRect: { left: number; top: number; width: number; height: number }
-  ) {
-    e.preventDefault();
-    e.stopPropagation();
-    const startX = e.clientX;
-    const startY = e.clientY;
-    let latestSize = { width: currentRect.width, height: currentRect.height };
-
-    function onMove(ev: PointerEvent) {
-      const dx = ev.clientX - startX;
-      const dy = ev.clientY - startY;
-
-      let nextLeft = currentRect.left;
-      let nextTop = currentRect.top;
-      let nextWidth = currentRect.width;
-      let nextHeight = currentRect.height;
-
-      if (edge === 'left' || edge === 'top-left') {
-        const clamped = clampBoxSize(currentRect.width - dx, currentRect.height);
-        nextLeft = currentRect.left + (currentRect.width - clamped.width);
-        nextWidth = clamped.width;
-      }
-      if (edge === 'right' || edge === 'bottom-right') {
-        nextWidth = currentRect.width + dx;
-      }
-      if (edge === 'top' || edge === 'top-left') {
-        const clamped = clampBoxSize(nextWidth, currentRect.height - dy);
-        nextTop = currentRect.top + (currentRect.height - clamped.height);
-        nextHeight = clamped.height;
-      }
-      if (edge === 'bottom' || edge === 'bottom-right') {
-        nextHeight = currentRect.height + dy;
-      }
-
-      const finalRect = clampBoxRect(nextLeft, nextTop, nextWidth, nextHeight);
-      latestSize = { width: finalRect.width, height: finalRect.height };
-      setExpanded(false);
-      setBoxSize(latestSize);
-      setCustomBoxPos({ left: finalRect.left, top: finalRect.top });
-    }
-
-    function onUp() {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      persistBoxSize(latestSize);
-    }
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  }
-
-  if (hidden || !pos) return null;
-
-  const activeSize = expanded
-    ? clampBoxSize(640, typeof window !== 'undefined' ? window.innerHeight - 90 : 620)
-    : clampBoxSize(boxSize.width, boxSize.height);
-
-  const defaultLeft =
-    typeof window !== 'undefined'
-      ? Math.min(
-          Math.max(12, pos.x - activeSize.width + ORB_SIZE),
-          Math.max(12, window.innerWidth - activeSize.width - 12)
-        )
-      : 16;
-
-  const defaultTop =
-    typeof window !== 'undefined'
-      ? pos.y - activeSize.height - 12 >= 58
-        ? pos.y - activeSize.height - 12
-        : Math.max(58, window.innerHeight - activeSize.height - 16)
-      : 80;
-
-  const boxRect = clampBoxRect(
-    customBoxPos?.left ?? defaultLeft,
-    customBoxPos?.top ?? defaultTop,
-    activeSize.width,
-    activeSize.height
-  );
-
-  return (
-    <>
-      {/* Draggable Floating Gemini AI Orb */}
-      <button
-        type="button"
-        onPointerDown={handlePointerDown}
-        aria-label="Gemini AI (drag to move, tap to open)"
-        title="Drag to move anywhere · Tap to open Gemini AI"
-        style={{
-          left: `${pos.x}px`,
-          top: `${pos.y}px`,
-          width: `${ORB_SIZE}px`,
-          height: `${ORB_SIZE}px`,
-        }}
-        className={`fixed z-40 flex touch-none select-none items-center justify-center rounded-full border border-[var(--accent-gold)]/80 bg-[var(--bg-surface)] text-[var(--accent-gold)] transition-transform ${
-          dragging
-            ? 'scale-110 cursor-grabbing bg-[var(--bg-canvas)]'
-            : 'hover:scale-105 cursor-grab'
-        }`}
-      >
-        <Sparkles className="h-5 w-5 stroke-[1.6]" />
-      </button>
-
-      {/* Slide-up Drop-to-Hide Trash Zone while dragging */}
-      {dragging ? (
-        <div className="pos-pop-in fixed inset-x-0 bottom-6 z-50 flex justify-center pointer-events-none">
-          <div
-            ref={trashZoneRef}
-            className={`inline-flex items-center gap-2 rounded-full border px-5 py-2.5 font-mono text-xs transition-all duration-200 ${
-              overTrash
-                ? 'scale-105 border-[var(--accent-terracotta)] bg-[var(--accent-terracotta)] text-[var(--on-accent)]'
-                : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-muted)]'
-            }`}
-          >
-            <Trash2 className="h-4 w-4 stroke-[1.5]" />
-            <span>{overTrash ? 'Release to hide' : 'Drop here to hide'}</span>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Resizable & Draggable Floating Chat Window */}
-      {chatPresence.mounted ? (
-        <div
-          style={{
-            left: `${boxRect.left}px`,
-            top: `${boxRect.top}px`,
-            width: `${boxRect.width}px`,
-            height: `${boxRect.height}px`,
-          }}
-          className={`fixed z-50 flex flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] ${
-            chatPresence.closing ? 'pos-pop-out' : 'pos-pop-in'
-          }`}
-        >
-          {/* Edge & Corner Resize Handles */}
-          <div
-            onPointerDown={(e) => startBoxResize(e, 'left', boxRect)}
-            title="Drag to resize width"
-            className="absolute inset-y-3 left-0 z-20 w-1.5 cursor-ew-resize hover:bg-[var(--accent-gold)]/30"
-          />
-          <div
-            onPointerDown={(e) => startBoxResize(e, 'right', boxRect)}
-            title="Drag to resize width"
-            className="absolute inset-y-3 right-0 z-20 w-1.5 cursor-ew-resize hover:bg-[var(--accent-gold)]/30"
-          />
-          <div
-            onPointerDown={(e) => startBoxResize(e, 'top', boxRect)}
-            title="Drag to resize height"
-            className="absolute inset-x-3 top-0 z-20 h-1.5 cursor-ns-resize hover:bg-[var(--accent-gold)]/30"
-          />
-          <div
-            onPointerDown={(e) => startBoxResize(e, 'bottom', boxRect)}
-            title="Drag to resize height"
-            className="absolute inset-x-3 bottom-0 z-20 h-1.5 cursor-ns-resize hover:bg-[var(--accent-gold)]/30"
-          />
-          <div
-            onPointerDown={(e) => startBoxResize(e, 'top-left', boxRect)}
-            title="Drag corner to resize"
-            className="absolute left-0 top-0 z-30 h-3 w-3 cursor-nwse-resize"
-          />
-          <div
-            onPointerDown={(e) => startBoxResize(e, 'bottom-right', boxRect)}
-            title="Drag corner to resize"
-            className="absolute bottom-0 right-0 z-30 h-3 w-3 cursor-nwse-resize"
-          />
-
-          {/* Draggable Header Bar */}
-          <div
-            onPointerDown={(e) => startBoxDrag(e, boxRect)}
-            className="flex shrink-0 cursor-grab items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/80 px-3.5 py-2 active:cursor-grabbing"
-          >
-            <span className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-[var(--accent-gold)]">
-              <Sparkles className="h-3.5 w-3.5 stroke-[1.5]" />
-              <span>Gemini AI</span>
-            </span>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setExpanded((prev) => !prev)}
-                title={expanded ? 'Compact size' : 'Expand window'}
-                aria-label={expanded ? 'Compact Gemini AI window' : 'Expand Gemini AI window'}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]"
-              >
-                {expanded ? (
-                  <Minimize2 className="h-3.5 w-3.5 stroke-[1.5]" />
-                ) : (
-                  <Maximize2 className="h-3.5 w-3.5 stroke-[1.5]" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={resetPosition}
-                title="Reset Gemini AI size & position"
-                aria-label="Reset Gemini AI size and position"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]"
-              >
-                <RotateCcw className="h-3.5 w-3.5 stroke-[1.5]" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setChatOpen(false)}
-                title="Close Gemini AI"
-                aria-label="Close Gemini AI"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-canvas)] hover:text-[var(--ink-primary)]"
-              >
-                <X className="h-3.5 w-3.5 stroke-[1.5]" />
-              </button>
-            </div>
-          </div>
-
-          <div className="min-h-0 flex-1">
-            <CopilotPanel
-              items={items}
-              folders={folders}
-              activeNote={activeNote}
-              onApplyNoteBody={onApplyNoteBody}
-            />
-          </div>
-        </div>
-      ) : null}
-    </>
-  );
-}
-```
-
-### `src/components/copilot-panel.tsx`
-
-```tsx
-'use client';
-
-import { Fragment, memo, useMemo, useState } from 'react';
-import { Check, CornerDownLeft, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
-import { apiUrl } from '@/lib/api/base-url';
-import {
-  computeWorkspaceStats,
-  detectNoteLanguage,
-} from '@/lib/analytics/workspace-stats';
-import type { Folder, Item } from '@/lib/types/item';
-
-interface CopilotMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  text: string;
-  proposedBody?: string;
-  targetNoteId?: string;
-  applied?: boolean;
-}
-
-interface CopilotPanelProps {
-  items: Item[];
-  folders: Folder[];
-  activeNote: Item | null;
-  onApplyNoteBody: (noteId: string, nextBody: string) => void;
-}
-
-function renderInlineMarkdown(text: string) {
-  // Clean up simple inline LaTeX wrappers like $O(N)$ or $10^5$ so raw $ signs don't clutter prose
-  const cleaned = text.replace(/\$([^$\n]{1,40})\$/g, '`$1`');
-  const tokens = cleaned.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
-  return tokens.map((token, idx) => {
-    if (token.startsWith('**') && token.endsWith('**') && token.length > 4) {
-      return (
-        <strong key={idx} className="font-semibold text-[var(--ink-primary)]">
-          {token.slice(2, -2)}
-        </strong>
-      );
-    }
-    if (token.startsWith('`') && token.endsWith('`') && token.length > 2) {
-      return (
-        <code
-          key={idx}
-          className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--accent-peach)]"
-        >
-          {token.slice(1, -1)}
-        </code>
-      );
-    }
-    return <Fragment key={idx}>{token}</Fragment>;
-  });
-}
-
-function FormattedCopilotText({ text }: { text: string }) {
-  // Split fenced code blocks first
-  const segments = text.split(/(```[\s\S]*?```)/g);
-
-  return (
-    <div className="space-y-2 text-[12.5px] leading-relaxed text-[var(--ink-primary)]">
-      {segments.map((seg, segIdx) => {
-        if (seg.startsWith('```') && seg.endsWith('```')) {
-          const inner = seg.slice(3, -3);
-          const firstNewline = inner.indexOf('\n');
-          const lang =
-            firstNewline >= 0 ? inner.slice(0, firstNewline).trim() : '';
-          const code =
-            firstNewline >= 0 ? inner.slice(firstNewline + 1) : inner;
-          return (
-            <div
-              key={segIdx}
-              className="overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
-            >
-              {lang ? (
-                <div className="border-b border-[var(--border-hairline)] px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-[var(--ink-muted)]">
-                  {lang}
-                </div>
-              ) : null}
-              <pre className="overflow-x-auto p-2.5 font-mono text-[11px] leading-relaxed text-[var(--ink-primary)]">
-                <code>{code.trimEnd()}</code>
-              </pre>
-            </div>
-          );
-        }
-
-        const lines = seg.split(/\r?\n/);
-        return (
-          <div key={segIdx} className="space-y-1.5">
-            {lines.map((rawLine, lineIdx) => {
-              const line = rawLine.trim();
-              if (!line) return <div key={lineIdx} className="h-1" />;
-
-              const headingMatch = line.match(/^(#{1,3})\s+(.+)$/);
-              if (headingMatch) {
-                return (
-                  <p
-                    key={lineIdx}
-                    className="pt-1 font-serif text-[13px] font-semibold text-[var(--accent-gold)]"
-                  >
-                    {renderInlineMarkdown(headingMatch[2])}
-                  </p>
-                );
-              }
-
-              const bulletMatch = line.match(/^[-*]\s+(.+)$/);
-              if (bulletMatch) {
-                return (
-                  <div key={lineIdx} className="flex items-start gap-2 pl-1">
-                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-sage)]" />
-                    <span className="min-w-0 flex-1">
-                      {renderInlineMarkdown(bulletMatch[1])}
-                    </span>
-                  </div>
-                );
-              }
-
-              const numMatch = line.match(/^(\d+)\.\s+(.+)$/);
-              if (numMatch) {
-                return (
-                  <div key={lineIdx} className="flex items-start gap-2 pl-1">
-                    <span className="shrink-0 font-mono text-[11px] text-[var(--accent-peach)]">
-                      {numMatch[1]}.
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      {renderInlineMarkdown(numMatch[2])}
-                    </span>
-                  </div>
-                );
-              }
-
-              return <p key={lineIdx}>{renderInlineMarkdown(line)}</p>;
-            })}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-const QUICK_PROMPTS = [
-  { label: 'Explain Code', prompt: 'Explain what this code/note does step by step.' },
-  { label: 'Fix Errors', prompt: 'Find and fix any syntax, compile, or logic errors in this note.' },
-  { label: 'Add Comments', prompt: 'Add concise, helpful comments to the code in this note.' },
-  { label: 'Summarize', prompt: 'Summarize the key takeaways from this note and my workspace.' },
-] as const;
-
-export const CopilotPanel = memo(function CopilotPanel({
-  items,
-  folders,
-  activeNote,
-  onApplyNoteBody,
-}: CopilotPanelProps) {
-  const [messages, setMessages] = useState<CopilotMessage[]>([]);
-  const [input, setInput] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const stats = useMemo(
-    () => computeWorkspaceStats(items, folders),
-    [items, folders]
-  );
-
-  const activeNoteMeta = useMemo(() => {
-    if (!activeNote) return null;
-    const { key, codeLines } = detectNoteLanguage(activeNote);
-    const totalLines = activeNote.body ? activeNote.body.split(/\r?\n/).length : 0;
-    return {
-      language: key,
-      lines: codeLines || totalLines,
-    };
-  }, [activeNote]);
-
-  const workspaceSummary = useMemo(() => {
-    const topLangs = stats.languages
-      .slice(0, 4)
-      .map((l) => `${l.label}: ${l.count}`)
-      .join(', ');
-    return `${stats.totalNotes} notes, ${stats.totalFolders} folders, ${stats.totalLinesOfCode} lines of code (${topLangs || 'none'})`;
-  }, [stats]);
-
-  async function sendPrompt(rawPrompt: string) {
-    const trimmed = rawPrompt.trim();
-    if (!trimmed || loading) return;
-
-    const userMsg: CopilotMessage = {
-      id: `u-${crypto.randomUUID()}`,
-      role: 'user',
-      text: trimmed,
-    };
-
-    const nextHistory = [...messages, userMsg];
-    setMessages(nextHistory);
-    setInput('');
-    setError(null);
-    setLoading(true);
-
-    try {
-      const res = await fetch(apiUrl('/api/ai/copilot'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: trimmed,
-          history: nextHistory.slice(-6).map((m) => ({
-            role: m.role,
-            text: m.text,
-          })),
-          activeNote: activeNote
-            ? {
-                id: activeNote.id,
-                title: activeNote.title || 'Untitled note',
-                body: activeNote.body,
-                language: activeNoteMeta?.language ?? 'markdown',
-              }
-            : null,
-          workspaceSummary,
-        }),
-      });
-
-      const data = (await res.json()) as {
-        reply?: string;
-        proposedBody?: string;
-        error?: string;
-      };
-
-      if (!res.ok || data.error) {
-        setError(data.error ?? `Copilot error (HTTP ${res.status}).`);
-        return;
-      }
-
-      const assistantMsg: CopilotMessage = {
-        id: `a-${crypto.randomUUID()}`,
-        role: 'assistant',
-        text: data.reply ?? 'Done.',
-        proposedBody: data.proposedBody,
-        targetNoteId: activeNote?.id,
-      };
-      setMessages((prev) => [...prev, assistantMsg]);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Unable to reach Gemini Copilot.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  function handleApplyEdit(msg: CopilotMessage) {
-    if (!msg.proposedBody || !msg.targetNoteId) return;
-    onApplyNoteBody(msg.targetNoteId, msg.proposedBody);
-    setMessages((prev) =>
-      prev.map((m) => (m.id === msg.id ? { ...m, applied: true } : m))
-    );
-  }
-
-  return (
-    <div className="flex h-full min-h-0 flex-col bg-[var(--bg-canvas)]">
-      {/* Live dynamic stats & active note context pill */}
-      <div className="shrink-0 border-b border-[var(--border-hairline)] px-3 py-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex h-2 w-2 rounded-full bg-[var(--accent-gold)]" />
-            <span className="font-serif text-sm font-medium text-[var(--ink-primary)]">
-              Gemini AI
-            </span>
-            <span className="font-mono text-[10px] text-[var(--ink-muted)]">
-              {stats.totalNotes} notes · {stats.totalLinesOfCode} LOC
-            </span>
-          </div>
-          {messages.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => {
-                setMessages([]);
-                setError(null);
-              }}
-              title="Clear chat"
-              aria-label="Clear Gemini AI chat"
-              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] transition-colors hover:text-[var(--ink-primary)]"
-            >
-              <Trash2 className="h-3 w-3 stroke-[1.5]" />
-            </button>
-          ) : null}
-        </div>
-
-        <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
-          {activeNote ? (
-            <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[var(--ink-primary)]">
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-sage)]" />
-              <span className="truncate">{activeNote.title || 'Untitled'}</span>
-              <span className="shrink-0 text-[var(--ink-muted)]">
-                {activeNoteMeta?.language} · {activeNoteMeta?.lines}L
-              </span>
-            </span>
-          ) : (
-            <span className="text-[var(--ink-muted)]">
-              Open a note to explain, summarize, or edit code.
-            </span>
-          )}
-          {stats.languages.slice(0, 2).map((l) => (
-            <span
-              key={l.key}
-              className="rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[var(--ink-muted)]"
-            >
-              {l.label} {l.count}
-            </span>
-          ))}
-        </div>
-      </div>
-
-      {/* Quick action pills */}
-      <div className="flex shrink-0 flex-wrap gap-1.5 px-3 py-2">
-        {QUICK_PROMPTS.map((q) => (
-          <button
-            key={q.label}
-            type="button"
-            disabled={loading}
-            onClick={() => void sendPrompt(q.prompt)}
-            className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)]/70 px-2.5 py-1 font-mono text-[10px] text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-gold)] hover:text-[var(--accent-gold)] disabled:opacity-50"
-          >
-            {q.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Conversational stream */}
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-2">
-        {messages.length === 0 && !error ? (
-          <div className="pt-4 text-center">
-            <Sparkles className="mx-auto h-5 w-5 stroke-[1.5] text-[var(--accent-gold)] opacity-80" />
-            <p className="mt-2 font-sans text-xs leading-relaxed text-[var(--ink-muted)]">
-              Ask anything about the open note, fix compiler errors, or request a direct code rewrite.
-            </p>
-          </div>
-        ) : null}
-
-        {messages.map((msg) =>
-          msg.role === 'user' ? (
-            <div key={msg.id} className="pos-msg-in flex justify-end">
-              <div className="max-w-[88%] rounded-sm bg-[var(--bg-surface)] px-3 py-2 text-xs leading-relaxed text-[var(--ink-primary)]">
-                {msg.text}
-              </div>
-            </div>
-          ) : (
-            <div
-              key={msg.id}
-              className="pos-msg-in border-l-2 border-[var(--accent-gold)]/70 pl-3 text-xs text-[var(--ink-primary)]"
-            >
-              <FormattedCopilotText text={msg.text} />
-
-              {msg.proposedBody ? (
-                <div className="mt-2.5 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
-                  <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-2.5 py-1.5 font-mono text-[10px]">
-                    <span className="text-[var(--accent-peach)]">
-                      Suggested Edit
-                    </span>
-                    <button
-                      type="button"
-                      disabled={msg.applied}
-                      onClick={() => handleApplyEdit(msg)}
-                      className={`inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-[10px] font-medium transition-colors ${
-                        msg.applied
-                          ? 'border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)]'
-                          : 'border-[var(--accent-sage)] text-[var(--accent-sage)] hover:bg-[var(--accent-sage)] hover:text-[var(--on-accent)]'
-                      }`}
-                    >
-                      <Check className="h-3 w-3 stroke-[1.5]" />
-                      <span>{msg.applied ? 'Applied' : 'Apply to Note'}</span>
-                    </button>
-                  </div>
-                  <pre className="max-h-44 overflow-auto p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre text-[var(--ink-primary)]">
-                    {msg.proposedBody}
-                  </pre>
-                </div>
-              ) : null}
-            </div>
-          )
-        )}
-
-        {loading ? (
-          <div className="pos-msg-in flex items-center gap-2 border-l-2 border-[var(--accent-gold)]/50 pl-3 font-mono text-[11px] text-[var(--accent-gold)]">
-            <RefreshCw className="h-3.5 w-3.5 animate-spin stroke-[1.5]" />
-            <span>Thinking...</span>
-          </div>
-        ) : null}
-
-        {error ? (
-          <div className="border-l-2 border-[var(--accent-terracotta)] pl-3 font-mono text-[11px] text-[var(--accent-terracotta)]">
-            {error}
-          </div>
-        ) : null}
-      </div>
-
-      {/* Prompt composer */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void sendPrompt(input);
-        }}
-        className="flex shrink-0 items-center gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/50 p-2.5"
-      >
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask Gemini AI or request an edit..."
-          aria-label="Ask Gemini AI"
-          className="h-8 min-w-0 flex-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-gold)] focus:outline-none"
-        />
-        <button
-          type="submit"
-          disabled={loading || !input.trim()}
-          aria-label="Send to Gemini AI"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--accent-sage)] bg-[var(--accent-sage)] text-[var(--on-accent)] transition-opacity hover:opacity-90 disabled:opacity-40"
-        >
-          <CornerDownLeft className="h-3.5 w-3.5 stroke-[1.5]" />
-        </button>
-      </form>
-    </div>
-  );
-});
 ```
 
 ### `src/app/api/ai/copilot/route.ts`
@@ -4246,44 +4248,90 @@ export const CopilotPanel = memo(function CopilotPanel({
 ```ts
 import { GoogleGenAI, Type } from '@google/genai';
 import { NextResponse } from 'next/server';
-
-interface ChatTurn {
-  role: 'user' | 'assistant';
-  text: string;
-}
-
-interface CopilotRequestBody {
-  prompt?: string;
-  history?: ChatTurn[];
-  activeNote?: {
-    id: string;
-    title: string;
-    body: string;
-    language: string;
-  } | null;
-  workspaceSummary?: string;
-}
+import {
+  DAILY_AI_LIMIT,
+  MAX_BODY_CHARS,
+  MAX_NOTE_BODY_CHARS,
+  MAX_PROMPT_CHARS,
+  validateCopilotPayload,
+} from '@/lib/ai/copilot-validation';
+import { createSupabaseServerClient } from '@/lib/supabase/server';
 
 interface CopilotJsonResponse {
   reply: string;
   proposedBody?: string;
 }
 
+// Fallback in-memory counter if ai_usage table is not yet created in Supabase
+const memoryUsage = new Map<string, number>();
+
+async function checkAndIncrementDailyLimit(userId: string): Promise<{
+  allowed: boolean;
+  remaining: number;
+}> {
+  const dayUtc = new Date().toISOString().slice(0, 10);
+
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data, error } = await supabase
+      .from('ai_usage')
+      .select('count')
+      .eq('user_id', userId)
+      .eq('day', dayUtc)
+      .maybeSingle();
+
+    if (!error) {
+      const current = typeof data?.count === 'number' ? data.count : 0;
+      if (current >= DAILY_AI_LIMIT) {
+        return { allowed: false, remaining: 0 };
+      }
+      const nextCount = current + 1;
+      await supabase
+        .from('ai_usage')
+        .upsert({ user_id: userId, day: dayUtc, count: nextCount });
+      return {
+        allowed: true,
+        remaining: Math.max(0, DAILY_AI_LIMIT - nextCount),
+      };
+    }
+  } catch {
+    // Fall back to per-instance memory counter below
+  }
+
+  const key = `${userId}:${dayUtc}`;
+  const current = memoryUsage.get(key) ?? 0;
+  if (current >= DAILY_AI_LIMIT) {
+    return { allowed: false, remaining: 0 };
+  }
+  const nextCount = current + 1;
+  memoryUsage.set(key, nextCount);
+  return {
+    allowed: true,
+    remaining: Math.max(0, DAILY_AI_LIMIT - nextCount),
+  };
+}
+
 export async function POST(request: Request) {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
+  let rawText = '';
+  try {
+    rawText = await request.text();
+  } catch {
     return NextResponse.json(
-      {
-        error:
-          'GEMINI_API_KEY is missing. Add GEMINI_API_KEY=... to .env.local and restart the server.',
-      },
-      { status: 503 }
+      { error: 'Unable to read request body.' },
+      { status: 400 }
     );
   }
 
-  let body: CopilotRequestBody;
+  if (rawText.length > MAX_BODY_CHARS) {
+    return NextResponse.json(
+      { error: `Request too large (max ${MAX_BODY_CHARS} characters).` },
+      { status: 413 }
+    );
+  }
+
+  let parsedRaw: unknown;
   try {
-    body = (await request.json()) as CopilotRequestBody;
+    parsedRaw = JSON.parse(rawText);
   } catch {
     return NextResponse.json(
       { error: 'Invalid JSON request body.' },
@@ -4291,37 +4339,83 @@ export async function POST(request: Request) {
     );
   }
 
-  const userPrompt = (body.prompt ?? '').trim();
-  if (!userPrompt) {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
     return NextResponse.json(
-      { error: 'Prompt cannot be empty.' },
-      { status: 400 }
+      { error: 'Sign in to use AI.' },
+      { status: 401 }
     );
   }
 
-  const activeNote = body.activeNote ?? null;
-  const recentHistory = Array.isArray(body.history)
-    ? body.history.slice(-6)
-    : [];
+  const validation = validateCopilotPayload(parsedRaw);
+  if (!validation.ok) {
+    return NextResponse.json({ error: validation.error }, { status: 400 });
+  }
+
+  const { prompt, history, activeNote, targetScope, workspaceSummary } =
+    validation.data;
+
+  const quota = await checkAndIncrementDailyLimit(user.id);
+  if (!quota.allowed) {
+    return NextResponse.json(
+      {
+        error: `Quota reached for today (${DAILY_AI_LIMIT} requests). Resets at 00:00 UTC.`,
+      },
+      { status: 429 }
+    );
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    console.error('[api/ai/copilot] GEMINI_API_KEY is not configured.');
+    return NextResponse.json(
+      { error: 'AI is not configured on this server.' },
+      { status: 503 }
+    );
+  }
+
+  let wasTruncated = false;
+  let scopedBody = '';
+  if (activeNote) {
+    if (activeNote.body.length > MAX_NOTE_BODY_CHARS) {
+      scopedBody = activeNote.body.slice(0, MAX_NOTE_BODY_CHARS);
+      wasTruncated = true;
+    } else {
+      scopedBody = activeNote.body;
+    }
+  }
 
   const systemContext = [
-    'You are the built-in Copilot inside Personal OS (a single-user local-first notes & code workspace).',
+    'You are the built-in AI assistant inside Knowted (a single-user local-first notes & code workspace).',
     'Be concise, practical, and accurate.',
-    'If the user asks you to fix, edit, refactor, comment, or rewrite the active note or code snippet, return the complete updated note body in `proposedBody` (preserving markdown code fences if present) AND explain the change in `reply`.',
+    'If the user asks you to fix, edit, refactor, comment, or rewrite the provided target text, return the updated target text in `proposedBody` AND explain the change in `reply`.',
     'If the user is only asking a question or summary without wanting edits, omit `proposedBody` (or leave it empty).',
-    body.workspaceSummary ? `Workspace stats: ${body.workspaceSummary}` : '',
+    workspaceSummary ? `Workspace summary: ${workspaceSummary}` : '',
     activeNote
-      ? `Active Note Title: ${activeNote.title}\nDetected Language: ${activeNote.language}\nActive Note Body:\n${activeNote.body.slice(0, 12000)}`
+      ? `Active Note Title: ${activeNote.title}\nTarget Scope: ${targetScope}\nDetected Language: ${activeNote.language}\nTarget Text:\n${scopedBody}`
       : 'No note is currently open.',
-    recentHistory.length > 0
-      ? `Recent conversation:\n${recentHistory
-          .map((t) => `${t.role === 'user' ? 'User' : 'Copilot'}: ${t.text}`)
+    history.length > 0
+      ? `Recent conversation:\n${history
+          .map((t) => `${t.role === 'user' ? 'User' : 'Assistant'}: ${t.text}`)
           .join('\n')}`
       : '',
-    `User request: ${userPrompt}`,
+    `User request: ${prompt}`,
   ]
     .filter(Boolean)
     .join('\n\n');
+
+  const primaryModel = process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash';
+  const fallbackModel =
+    process.env.GEMINI_MODEL_FALLBACK?.trim() || 'gemini-3.5-flash-lite';
+  const modelsToTry =
+    fallbackModel && fallbackModel !== primaryModel
+      ? [primaryModel, fallbackModel]
+      : [primaryModel];
 
   try {
     const ai = new GoogleGenAI({
@@ -4329,24 +4423,19 @@ export async function POST(request: Request) {
       httpOptions: { apiVersion: 'v1beta' },
     });
 
-    const candidateModels = [
-      'gemini-2.5-flash',
-      'gemini-3-flash-preview',
-      'gemini-flash-latest',
-    ];
-
     let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null =
       null;
     let lastError: unknown = null;
 
-    for (const model of candidateModels) {
+    for (let i = 0; i < modelsToTry.length; i += 1) {
+      const model = modelsToTry[i];
       try {
         response = await ai.models.generateContent({
           model,
           contents: systemContext,
           config: {
             responseMimeType: 'application/json',
-            responseJsonSchema: {
+            responseSchema: {
               type: Type.OBJECT,
               properties: {
                 reply: {
@@ -4357,7 +4446,7 @@ export async function POST(request: Request) {
                 proposedBody: {
                   type: Type.STRING,
                   description:
-                    'Optional full updated note body when the user requested a code/text edit or fix.',
+                    'Optional updated target text when the user requested an edit or fix.',
                 },
               },
               required: ['reply'],
@@ -4367,34 +4456,65 @@ export async function POST(request: Request) {
         break;
       } catch (err) {
         lastError = err;
-        const msg = err instanceof Error ? err.message : String(err);
-        if (!msg.includes('404') && !msg.includes('NOT_FOUND')) {
+        if (i === modelsToTry.length - 1) {
           throw err;
         }
       }
     }
 
     if (!response) {
-      throw lastError ?? new Error('No supported Gemini model available.');
+      throw lastError ?? new Error('No Gemini response received.');
     }
 
-    const parsed = JSON.parse(
-      response.text ?? '{}'
-    ) as Partial<CopilotJsonResponse>;
+    const modelText = response.text ?? '';
+    try {
+      const parsed = JSON.parse(modelText) as Partial<CopilotJsonResponse>;
+      const baseReply = (parsed.reply ?? '').trim() || 'Done.';
+      const reply = wasTruncated
+        ? `Note was truncated to ${MAX_NOTE_BODY_CHARS.toLocaleString()} characters.\n\n${baseReply}`
+        : baseReply;
 
-    return NextResponse.json({
-      reply: (parsed.reply ?? '').trim() || 'Done.',
-      proposedBody:
-        parsed.proposedBody && parsed.proposedBody.trim().length > 0
-          ? parsed.proposedBody
-          : undefined,
-    });
+      return NextResponse.json({
+        reply,
+        proposedBody:
+          typeof parsed.proposedBody === 'string' &&
+          parsed.proposedBody.trim().length > 0
+            ? parsed.proposedBody
+            : undefined,
+      });
+    } catch (parseErr) {
+      console.error(
+        '[api/ai/copilot] Failed to parse structured JSON response:',
+        parseErr instanceof Error ? parseErr.message : 'parse error'
+      );
+      return NextResponse.json({
+        reply: modelText.trim().slice(0, MAX_PROMPT_CHARS) || 'Done.',
+        proposedBody: undefined,
+      });
+    }
   } catch (err) {
+    const msg = err instanceof Error ? err.message : 'unknown error';
+    const lowerMsg = msg.toLowerCase();
+    const status =
+      msg.includes('429') ||
+      msg.includes('503') ||
+      msg.includes('RESOURCE_EXHAUSTED') ||
+      msg.includes('UNAVAILABLE') ||
+      lowerMsg.includes('quota') ||
+      lowerMsg.includes('high demand')
+        ? 429
+        : 502;
+    console.error(`[api/ai/copilot] Provider error (status ${status}):`, msg);
+
+    if (status === 429) {
+      return NextResponse.json(
+        { error: 'AI is busy. Try again in a minute.' },
+        { status: 429 }
+      );
+    }
+
     return NextResponse.json(
-      {
-        error:
-          err instanceof Error ? err.message : 'Gemini Copilot request failed.',
-      },
+      { error: 'AI request failed.' },
       { status: 502 }
     );
   }

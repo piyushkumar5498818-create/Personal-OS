@@ -1,5 +1,6 @@
 export const MAX_BODY_CHARS = 60_000;
 export const MAX_PROMPT_CHARS = 2_000;
+export const MAX_REPLY_CHARS = 2_000;
 export const MAX_NOTE_BODY_CHARS = 12_000;
 export const MAX_HISTORY_TURNS = 6;
 export const DAILY_AI_LIMIT = 50;

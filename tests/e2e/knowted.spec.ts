@@ -196,7 +196,10 @@ test.describe('Knowted UI, Accessibility & Flows', () => {
     await page.getByRole('button', { name: /Notes/ }).first().click();
     await page.getByRole('button', { name: /New Note/i }).first().click();
 
-    const editor = page.locator('textarea').first();
+    const editor = page.getByRole('textbox', {
+      name: 'Note documentation editor',
+    });
+    await editor.click();
     await editor.fill('helo wrld');
 
     await page.getByRole('button', { name: 'Ask AI' }).click();
@@ -214,9 +217,9 @@ test.describe('Knowted UI, Accessibility & Flows', () => {
     expect(severe, JSON.stringify(severe, null, 2)).toEqual([]);
 
     await page.getByRole('button', { name: 'Apply' }).click();
-    await expect(editor).toHaveValue('hello world');
+    await expect(editor).toHaveText('hello world');
 
     await page.getByRole('button', { name: 'Undo' }).click();
-    await expect(editor).toHaveValue('helo wrld');
+    await expect(editor).toHaveText('helo wrld');
   });
 });
